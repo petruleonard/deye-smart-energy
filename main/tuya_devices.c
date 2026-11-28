@@ -631,7 +631,31 @@ static bool tuya_lan_req(const char *did, const char *ip_in, const char *lkey, c
 }
 
 // ---------- Cloud read & write ----------
+typedef struct {
+    char did[40];
+    time_t ts;
+    cJSON *dps;
+} cloud_dps_cache_t;
+static cloud_dps_cache_t s_cloud_dps_cache[8] = {0};
+
+static void cloud_dps_cache_invalidate(const char *did) {
+    if (!did) return;
+    for (int i = 0; i < 8; i++) {
+        if (strcmp(s_cloud_dps_cache[i].did, did) == 0) {
+            s_cloud_dps_cache[i].ts = 0;
+        }
+    }
+}
+
 static bool tuya_cloud_read_dps(const char *reg, const char *cid, const char *sec, const char *did, cJSON **out_dps, char *err, size_t err_sz) {
+    time_t now_c = time(NULL);
+    for (int i = 0; i < 8; i++) {
+        if (s_cloud_dps_cache[i].did[0] && strcmp(s_cloud_dps_cache[i].did, did) == 0 &&
+            s_cloud_dps_cache[i].dps && s_cloud_dps_cache[i].ts > 0 && (now_c - s_cloud_dps_cache[i].ts) < 120) {
+            *out_dps = cJSON_Duplicate(s_cloud_dps_cache[i].dps, true);
+            return true;
+        }
+    }
     if (!ac_tuya_get_token(reg, cid, sec, false, err, err_sz)) return false;
     char path[128];
     snprintf(path, sizeof(path), "/v2.0/cloud/thing/%s/shadow/properties", did);
@@ -661,6 +685,16 @@ static bool tuya_cloud_read_dps(const char *reg, const char *cid, const char *se
             if (cJSON_IsString(ck) && cv) cJSON_AddItemToObject(map, ck->valuestring, cJSON_Duplicate(cv, true));
         }
         cJSON_Delete(j);
+        int slot = 0;
+        time_t oldest = s_cloud_dps_cache[0].ts;
+        for (int i = 0; i < 8; i++) {
+            if (!s_cloud_dps_cache[i].did[0] || strcmp(s_cloud_dps_cache[i].did, did) == 0) { slot = i; break; }
+            if (s_cloud_dps_cache[i].ts < oldest) { oldest = s_cloud_dps_cache[i].ts; slot = i; }
+        }
+        if (s_cloud_dps_cache[slot].dps) cJSON_Delete(s_cloud_dps_cache[slot].dps);
+        strncpy(s_cloud_dps_cache[slot].did, did, sizeof(s_cloud_dps_cache[slot].did) - 1);
+        s_cloud_dps_cache[slot].ts = time(NULL);
+        s_cloud_dps_cache[slot].dps = cJSON_Duplicate(map, true);
         *out_dps = map;
         return true;
     }
@@ -671,6 +705,7 @@ static bool tuya_cloud_read_dps(const char *reg, const char *cid, const char *se
 }
 
 static bool tuya_cloud_write_props(const char *reg, const char *cid, const char *sec, const char *did, cJSON *props, char *err, size_t err_sz) {
+    cloud_dps_cache_invalidate(did);
     if (!ac_tuya_get_token(reg, cid, sec, false, err, err_sz)) return false;
     cJSON *wrap = cJSON_CreateObject();
     cJSON_AddItemToObject(wrap, "properties", cJSON_Duplicate(props, true));
@@ -896,11 +931,29 @@ static int tuya_read_ac_on_windows(const char *reg, const char *cid, const char 
     return nw;
 }
 
+typedef struct {
+    char did[40];
+    time_t ts;
+    double kwh;
+    double avg_w;
+    bool ok;
+} plug_stats_cache_t;
+static plug_stats_cache_t s_plug_stats_cache[4] = {0};
+
 static bool tuya_cloud_read_plug_today_stats(const char *reg, const char *cid, const char *sec, const char *did, double *out_kwh, double *out_avg_w) {
     if (!reg || !cid || !cid[0] || !sec || !sec[0] || !did || !did[0]) return false;
+    time_t now = time(NULL);
+    for (int i = 0; i < 4; i++) {
+        if (s_plug_stats_cache[i].did[0] && strcmp(s_plug_stats_cache[i].did, did) == 0 &&
+            s_plug_stats_cache[i].ts > 0 && (now - s_plug_stats_cache[i].ts) < 600) {
+            if (!s_plug_stats_cache[i].ok) return false;
+            *out_kwh = s_plug_stats_cache[i].kwh;
+            *out_avg_w = s_plug_stats_cache[i].avg_w;
+            return true;
+        }
+    }
     char err[64] = {0};
     if (!ac_tuya_get_token(reg, cid, sec, false, err, sizeof(err))) return false;
-    time_t now = time(NULL);
     struct tm tm_mid = {0};
     localtime_r(&now, &tm_mid);
     tm_mid.tm_hour = 0; tm_mid.tm_min = 0; tm_mid.tm_sec = 0;
@@ -963,7 +1016,18 @@ static bool tuya_cloud_read_plug_today_stats(const char *reg, const char *cid, c
         cur_end = min_t - 1;
     }
     free(resp);
-    if (!ok_any) { free(pts); return false; }
+    if (!ok_any) {
+        free(pts);
+        for (int i = 0; i < 4; i++) {
+            if (!s_plug_stats_cache[i].did[0] || strcmp(s_plug_stats_cache[i].did, did) == 0) {
+                strncpy(s_plug_stats_cache[i].did, did, sizeof(s_plug_stats_cache[i].did) - 1);
+                s_plug_stats_cache[i].ts = now;
+                s_plug_stats_cache[i].ok = false;
+                break;
+            }
+        }
+        return false;
+    }
 
     qsort(pts, (size_t)n_pts, sizeof(plug_log_pt_t), plug_log_cmp);
     char ac_rid[64];
@@ -993,8 +1057,20 @@ static bool tuya_cloud_read_plug_today_stats(const char *reg, const char *cid, c
         }
     }
     free(pts);
-    if (out_kwh) *out_kwh = (double)total_wh / 1000.0;
-    if (out_avg_w) *out_avg_w = (active_s >= 10.0) ? ((double)total_wh / (active_s / 3600.0)) : 0.0;
+    double res_kwh = (double)total_wh / 1000.0;
+    double res_avg = (active_s >= 10.0) ? ((double)total_wh / (active_s / 3600.0)) : 0.0;
+    if (out_kwh) *out_kwh = res_kwh;
+    if (out_avg_w) *out_avg_w = res_avg;
+    for (int i = 0; i < 4; i++) {
+        if (!s_plug_stats_cache[i].did[0] || strcmp(s_plug_stats_cache[i].did, did) == 0) {
+            strncpy(s_plug_stats_cache[i].did, did, sizeof(s_plug_stats_cache[i].did) - 1);
+            s_plug_stats_cache[i].ts = now;
+            s_plug_stats_cache[i].kwh = res_kwh;
+            s_plug_stats_cache[i].avg_w = res_avg;
+            s_plug_stats_cache[i].ok = true;
+            break;
+        }
+    }
     return true;
 }
 

@@ -1015,6 +1015,13 @@ bool ac_control_get_state(ac_state_t *out_state, char *err_buf, size_t err_sz) {
     }
 
     if (strcmp(active_brand, "tuya") == 0) {
+        static time_t s_tuya_ac_last_poll_s = 0;
+        time_t now_ac = time(NULL);
+        if (s_last_state.valid && s_tuya_ac_last_poll_s > 0 && (now_ac - s_tuya_ac_last_poll_s) < 120) {
+            *out_state = s_last_state;
+            xSemaphoreGive(s_ac_mutex);
+            return true;
+        }
         if (!tuya_get_token(g_settings.ac_tuya_region, g_settings.ac_tuya_client_id, g_settings.ac_tuya_client_secret, false, err_buf, err_sz)) {
             xSemaphoreGive(s_ac_mutex);
             return false;
@@ -1054,6 +1061,7 @@ bool ac_control_get_state(ac_state_t *out_state, char *err_buf, size_t err_sz) {
             res.fan_speed = wi < 0 ? 0 : (wi > 3 ? 3 : wi);
             cJSON_Delete(j);
             s_last_state = res;
+            s_tuya_ac_last_poll_s = time(NULL);
             *out_state = res;
             xSemaphoreGive(s_ac_mutex);
             return true;
@@ -1210,6 +1218,13 @@ bool ac_control_send_cmd(const ac_cmd_t *cmd, ac_state_t *out_state, char *err_b
     }
 
     if (strcmp(active_brand, "tuya") == 0) {
+        static time_t s_tuya_ac_last_poll_s = 0;
+        time_t now_ac = time(NULL);
+        if (s_last_state.valid && s_tuya_ac_last_poll_s > 0 && (now_ac - s_tuya_ac_last_poll_s) < 120) {
+            *out_state = s_last_state;
+            xSemaphoreGive(s_ac_mutex);
+            return true;
+        }
         if (!tuya_get_token(g_settings.ac_tuya_region, g_settings.ac_tuya_client_id, g_settings.ac_tuya_client_secret, false, err_buf, err_sz)) {
             xSemaphoreGive(s_ac_mutex);
             return false;
