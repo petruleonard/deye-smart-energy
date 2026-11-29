@@ -58,7 +58,7 @@ Aplicație standalone de monitorizare și automatizare locală pentru invertoare
 ## 3. Încărcarea Firmware-ului pe ESP32-S3 (USB)
 
 ### Metoda A — Instalare rapidă cu `flash_esp32_s3.bat` (Recomandată)
-1. Clonează sau descarcă proiectul (fișierul `build/deye_esp32_s3_bridge.bin` este inclus; alternativ, poți descărca `deye_esp32_s3_bridge_v1.0.0.bin` din [Releases](https://github.com/petruleonard/deye-smart-energy/releases) și să-l pui în `build/` sau lângă `.bat`).
+1. Clonează sau descarcă proiectul (fișierul `build/deye_esp32_s3_bridge.bin` este inclus; alternativ, poți descărca `deye_esp32_s3_bridge_v1.0.6.bin` din [Releases](https://github.com/petruleonard/deye-smart-energy/releases) și să-l pui în `build/` sau lângă `.bat`).
 2. Conectează placa **ESP32-S3** la PC prin cablul USB-C.
 3. Dă dublu-click pe **`flash_esp32_s3.bat`**.
 4. Scriptul detectează automat porturile `COM` disponibile și propune portul plăcii (ex. `COM7`). Apasă **`Enter`** pentru portul propus sau tastează numărul portului din Device Manager.
