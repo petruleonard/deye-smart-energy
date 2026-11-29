@@ -212,14 +212,23 @@ esp_err_t solarman_v5_read_registers(const char *ip, uint32_t logger_sn,
     esp_err_t err = solarman_v5_transact(ip, logger_sn, mb_frame, sizeof(mb_frame), rx_buf, sizeof(rx_buf), &rx_len);
     if (err != ESP_OK) return err;
 
-    if (rx_buf[26] != 0x03) {
-        ESP_LOGW(TAG, "Modbus read exception or wrong func code: 0x%02X", rx_buf[26]);
+    if (rx_buf[25] != 0x01 || rx_buf[26] != 0x03) {
+        ESP_LOGW(TAG, "Modbus read exception or wrong addr/func: 0x%02X/0x%02X", rx_buf[25], rx_buf[26]);
         return ESP_ERR_INVALID_RESPONSE;
     }
 
     uint8_t byte_count = rx_buf[27];
-    if (byte_count < num_regs * 2 || (28 + byte_count + 4) > rx_len) {
+    if (byte_count != num_regs * 2 || (28 + byte_count + 4) != rx_len) {
+        ESP_LOGW(TAG, "Modbus read size mismatch: bc=%u expected=%u rx_len=%d",
+                 (unsigned)byte_count, (unsigned)(num_regs * 2), rx_len);
         return ESP_ERR_INVALID_SIZE;
+    }
+
+    uint16_t exp_crc = modbus_crc16(&rx_buf[25], (size_t)(3 + byte_count));
+    uint16_t got_crc = (uint16_t)rx_buf[28 + byte_count] | ((uint16_t)rx_buf[28 + byte_count + 1] << 8);
+    if (exp_crc != got_crc) {
+        ESP_LOGW(TAG, "Modbus RTU CRC mismatch: got=0x%04X exp=0x%04X", got_crc, exp_crc);
+        return ESP_ERR_INVALID_CRC;
     }
 
     for (int i = 0; i < num_regs; i++) {

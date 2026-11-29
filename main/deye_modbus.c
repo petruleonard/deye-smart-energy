@@ -229,6 +229,41 @@ static void sanitize_telemetry_spikes(deye_data_t *cur)
     if (cur->grid_volts > 450.0f) cur->grid_volts = 0.0f;
     if (cur->grid_l2_volts > 450.0f) cur->grid_l2_volts = 0.0f;
     if (cur->grid_l3_volts > 450.0f) cur->grid_l3_volts = 0.0f;
+
+    // Protectie la cadre corupte / spike-uri pentru contoarele zilnice de energie (kWh)
+    static float s_prev_daily[6] = { -1.0f, -1.0f, -1.0f, -1.0f, -1.0f, -1.0f };
+    static uint8_t s_daily_spike_cnt[6] = { 0 };
+    float *daily_ptrs[6] = {
+        &cur->pv_today_kwh,
+        &cur->load_today_kwh,
+        &cur->grid_buy_today_kwh,
+        &cur->grid_sell_today_kwh,
+        &cur->battery_charge_today_kwh,
+        &cur->battery_discharge_today_kwh
+    };
+    for (int i = 0; i < 6; i++) {
+        float v = *daily_ptrs[i];
+        if (v < 0.0f || v > 250.0f) {
+            ESP_LOGW(TAG, "Valoare zilnica absurda ignorata idx=%d: %.1f kWh", i, v);
+            *daily_ptrs[i] = (s_prev_daily[i] >= 0.0f) ? s_prev_daily[i] : 0.0f;
+            s_daily_spike_cnt[i] = 0;
+            continue;
+        }
+        if (s_prev_daily[i] >= 0.0f && (v - s_prev_daily[i]) > 10.0f) {
+            s_daily_spike_cnt[i]++;
+            if (s_daily_spike_cnt[i] < 2) {
+                ESP_LOGW(TAG, "Spike izolat energie zilnica idx=%d: %.1f kWh (prev %.1f kWh)",
+                         i, v, s_prev_daily[i]);
+                *daily_ptrs[i] = s_prev_daily[i];
+            } else {
+                s_prev_daily[i] = v;
+                s_daily_spike_cnt[i] = 0;
+            }
+        } else {
+            s_prev_daily[i] = v;
+            s_daily_spike_cnt[i] = 0;
+        }
+    }
 }
 
 static esp_err_t poll_three_phase(deye_data_t *cur)
