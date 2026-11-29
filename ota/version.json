@@ -1,5 +1,5 @@
 {
   "version": "v1.0.6",
   "url": "https://raw.githubusercontent.com/petruleonard/deye-smart-energy/main/build/deye_esp32_s3_bridge.bin",
-  "notes": "v1.0.4: Optimizare apeluri Tuya Cloud API (>95% reducere: cache 120s DPS/AC si 10 min statistici priza), plus toate imbunatatirile v1.0.3."
+  "notes": "v1.0.6: Verificare CRC16 Modbus RTU si lungime exacta in Solarman V5 + filtru spike-uri energie zilnica (kWh), plus corectie aliniere Argus AI (v1.0.5) si optimizare Tuya API (v1.0.4)."
 }
