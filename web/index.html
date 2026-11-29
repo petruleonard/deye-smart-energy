@@ -994,7 +994,8 @@
       font-size: 14.5px;
       line-height: 1.5;
       white-space: pre-wrap;
-      word-break: break-word;
+      overflow-wrap: break-word;
+      word-break: normal;
     }
 
     .ai-msg-bot.err {
@@ -1894,9 +1895,7 @@
                 <path d="M9.5 15c.8.6 1.6.9 2.5.9s1.7-.3 2.5-.9" />
               </svg>
             </div>
-            <div class="ai-msg-bot">Salut! Sunt Argus, robo&#x21B;elul AI al sistemului t&#x103;u Deye. Alege o
-              &#xEE;ntrebare rapid&#x103; de mai sus sau scrie-mi orice &#xEE;ntrebare despre panouri, baterie,
-              autonomie sau re&#x21B;ea.</div>
+            <div class="ai-msg-bot">Salut! Sunt Argus, robo&#x21B;elul AI al sistemului t&#x103;u Deye. Alege o &#xEE;ntrebare rapid&#x103; de mai sus sau scrie-mi orice &#xEE;ntrebare despre panouri, baterie, autonomie sau re&#x21B;ea.</div>
           </div>
         </div>
 
@@ -3744,7 +3743,7 @@
       av.innerHTML = ROBOT_AVATAR_SVG;
       const msg = document.createElement("div");
       msg.className = isError ? "ai-msg-bot err" : "ai-msg-bot";
-      msg.innerText = text;
+      msg.innerText = typeof text === "string" ? text.trim() : text;
       if (isError && gLastAiAction) {
         const br = document.createElement("div");
         const btn = document.createElement("button");
