@@ -26,6 +26,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "lwip/sockets.h"
+#include "mbedtls/base64.h"
 #include "mdns.h"
 
 #include <ctype.h>
@@ -1814,8 +1815,7 @@ static void build_inverter_ai_context(const char *extra_bat_info, char *out,
         (extra_bat_info && extra_bat_info[0]) ? extra_bat_info : "nespecificat",
         day_s, h_day, mon_s, h_mon, yr_s, h_yr, h_tot,
         (smart && smart[0]) ? smart : "- niciun dispozitiv smart inregistrat\n",
-        meteo ? meteo : "",
-        rules_ctx ? rules_ctx : "");
+        meteo ? meteo : "", rules_ctx ? rules_ctx : "");
     free(smart);
     free(meteo);
     free(rules_ctx);
@@ -1864,8 +1864,7 @@ static void build_inverter_ai_context(const char *extra_bat_info, char *out,
       (extra_bat_info && extra_bat_info[0]) ? extra_bat_info : "standard",
       day_s, h_day, mon_s, h_mon, yr_s, h_yr, h_tot,
       (smart && smart[0]) ? smart : "- niciun dispozitiv smart inregistrat\n",
-      meteo ? meteo : "",
-      rules_ctx ? rules_ctx : "");
+      meteo ? meteo : "", rules_ctx ? rules_ctx : "");
   free(smart);
   free(meteo);
   free(rules_ctx);
@@ -2276,10 +2275,10 @@ static bool gemini_call_with_fallback(const char *full_prompt, char *out_reply,
 }
 
 static bool argus_ask_internal(const char *question, const char *bat_info,
-                               char *reply, size_t reply_sz,
-                               char *used_model, size_t model_sz,
-                               bool *out_rules_changed) {
-  if (out_rules_changed) *out_rules_changed = false;
+                               char *reply, size_t reply_sz, char *used_model,
+                               size_t model_sz, bool *out_rules_changed) {
+  if (out_rules_changed)
+    *out_rules_changed = false;
   char *ctx = ai_alloc_buf(5600);
   char *prompt = ai_alloc_buf(8192);
   if (!ctx || !prompt) {
@@ -2293,7 +2292,8 @@ static bool argus_ask_internal(const char *question, const char *bat_info,
   snprintf(
       prompt, 8192,
       "Ești Argus, asistentul AI Solar al aplicației Deye Smart Energy "
-      "(funcție strict READ-ONLY pentru invertor: NU modifici setări în invertor). "
+      "(funcție strict READ-ONLY pentru invertor: NU modifici setări în "
+      "invertor). "
       "Răspunde direct la întrebare în limba română corectă, obligatoriu cu "
       "diacritice (ă, â, î, ș, ț), clar, pe înțelesul oricui și concis (fără "
       "simboluri markdown ** sau `). "
@@ -2302,14 +2302,31 @@ static bool argus_ask_internal(const char *question, const char *bat_info,
       "Dacă utilizatorul îți cere explicit să trimiți informarea/răspunsul pe "
       "Telegram, adaugă exact la sfârșitul răspunsului tag-ul [SEND_TELEGRAM]. "
       "REGULI & ALERTE AUTOMATE PE TELEGRAM:\n"
-      "- Dacă proprietarul îți cere să monitorizezi un parametru sau să trimiți o alertă/notificare pe Telegram "
-      "(ex: 'Daca priza Bucatarie trece de 10W intre 19:00 si 06:00, anunta-ma' sau 'Alerta daca bateria scade sub 20%%'), "
-      "CONFIRMĂ scurt în română că ai adăugat regula și include OBLIGATORIU la final exact un bloc JSON pe o linie:\n"
-      "[ADD_RULE]{\"text\":\"Descriere scurta\",\"source\":\"plug|sensor|dehum|ac|inverter\",\"target_name\":\"Nume dispozitiv sau gol\",\"metric\":\"watts|avg_watts|voltage|current_ma|kwh_today|temp|humidity|current_humidity|battery_soc|pv_power_w|load_power_w|grid_power_w|grid_volts|inverter_temp_c|power\",\"op\":\">|>=|<|<=|==|!=\",\"threshold\":10,\"start_hhmm\":\"19:00\",\"end_hhmm\":\"06:00\",\"min_minutes\":0,\"cooldown_min\":30}[/ADD_RULE]\n"
-      "- Dacă cere 'dacă are tensiune' pe o priză, folosește metric 'voltage', op '>', threshold 50. Dacă nu e menționat interval orar, lasă start_hhmm și end_hhmm goale \"\".\n"
-      "- Pentru stări pornit/oprit la metric 'power', folosește threshold 1 (pornit) sau 0 (oprit) și op '=='.\n"
-      "- Dacă cere să șteargă o regulă (ex: 'șterge regula 1', 'elimină regula doi'), confirmă scurt și include la final [DEL_RULE]{\"index\":1}[/DEL_RULE].\n"
-      "- Dacă cere să oprească/pornească o regulă (ex: 'oprește regula 1', 'activează regula 2'), include [TOGGLE_RULE]{\"index\":1,\"enabled\":false}[/TOGGLE_RULE].\n"
+      "- Dacă proprietarul îți cere să monitorizezi un parametru sau să "
+      "trimiți o alertă/notificare pe Telegram "
+      "(ex: 'Daca priza Bucatarie trece de 10W intre 19:00 si 06:00, "
+      "anunta-ma' sau 'Alerta daca bateria scade sub 20%%'), "
+      "CONFIRMĂ scurt în română că ai adăugat regula și include OBLIGATORIU la "
+      "final exact un bloc JSON pe o linie:\n"
+      "[ADD_RULE]{\"text\":\"Descriere "
+      "scurta\",\"source\":\"plug|sensor|dehum|ac|inverter\",\"target_name\":"
+      "\"Nume dispozitiv sau "
+      "gol\",\"metric\":\"watts|avg_watts|voltage|current_ma|kwh_today|temp|"
+      "humidity|current_humidity|battery_soc|pv_power_w|load_power_w|grid_"
+      "power_w|grid_volts|inverter_temp_c|power\",\"op\":\">|>=|<|<=|==|!=\","
+      "\"threshold\":10,\"start_hhmm\":\"19:00\",\"end_hhmm\":\"06:00\",\"min_"
+      "minutes\":0,\"cooldown_min\":30}[/ADD_RULE]\n"
+      "- Dacă cere 'dacă are tensiune' pe o priză, folosește metric 'voltage', "
+      "op '>', threshold 50. Dacă nu e menționat interval orar, lasă "
+      "start_hhmm și end_hhmm goale \"\".\n"
+      "- Pentru stări pornit/oprit la metric 'power', folosește threshold 1 "
+      "(pornit) sau 0 (oprit) și op '=='.\n"
+      "- Dacă cere să șteargă o regulă (ex: 'șterge regula 1', 'elimină regula "
+      "doi'), confirmă scurt și include la final "
+      "[DEL_RULE]{\"index\":1}[/DEL_RULE].\n"
+      "- Dacă cere să oprească/pornească o regulă (ex: 'oprește regula 1', "
+      "'activează regula 2'), include "
+      "[TOGGLE_RULE]{\"index\":1,\"enabled\":false}[/TOGGLE_RULE].\n"
       "- Dacă cere să șteargă toate regulile, include [CLEAR_RULES].\n"
       "Folosește strict datele reale de mai jos:\n\n"
       "%s\n"
@@ -2318,7 +2335,8 @@ static bool argus_ask_internal(const char *question, const char *bat_info,
 
   deye_modbus_set_scan_paused(true);
   vTaskDelay(pdMS_TO_TICKS(120));
-  bool ok = gemini_call_with_fallback(prompt, reply, reply_sz, used_model, model_sz);
+  bool ok =
+      gemini_call_with_fallback(prompt, reply, reply_sz, used_model, model_sz);
   deye_modbus_set_scan_paused(false);
   if (ok) {
     ai_rules_process_ai_tags(reply, out_rules_changed);
@@ -2328,8 +2346,8 @@ static bool argus_ask_internal(const char *question, const char *bat_info,
   return ok;
 }
 
-bool argus_ask_text(const char *question, const char *bat_info,
-                    char *out_reply, size_t out_sz, bool *out_rules_changed) {
+bool argus_ask_text(const char *question, const char *bat_info, char *out_reply,
+                    size_t out_sz, bool *out_rules_changed) {
   char used_model[48] = {0};
   return argus_ask_internal(question, bat_info, out_reply, out_sz, used_model,
                             sizeof(used_model), out_rules_changed);
@@ -2352,7 +2370,8 @@ static esp_err_t ai_rules_get_handler(httpd_req_t *req) {
 static esp_err_t ai_rules_post_handler(httpd_req_t *req) {
   char body[256] = {0};
   int r = httpd_req_recv(req, body, sizeof(body) - 1);
-  if (r > 0) body[r] = '\0';
+  if (r > 0)
+    body[r] = '\0';
   cJSON *j = cJSON_Parse(body);
   if (j) {
     const char *act = cJSON_GetStringValue(cJSON_GetObjectItem(j, "action"));
@@ -2369,6 +2388,244 @@ static esp_err_t ai_rules_post_handler(httpd_req_t *req) {
     cJSON_Delete(j);
   }
   return ai_rules_get_handler(req);
+}
+
+static char s_working_tts_model[48] = "";
+
+static esp_err_t ai_tts_post_handler(httpd_req_t *req) {
+  if (!g_settings.gemini_api_key[0]) {
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_send(
+        req,
+        "{\"ok\":false,\"error\":\"Cheia API Gemini nu este configurata.\"}",
+        HTTPD_RESP_USE_STRLEN);
+    return ESP_OK;
+  }
+
+  char *body = ai_alloc_buf(2560);
+  char *esc_txt = ai_alloc_buf(4096);
+  char *req_json = ai_alloc_buf(4608);
+  size_t resp_cap = 1024 * 1024;
+  char *resp_buf = ai_alloc_buf(resp_cap);
+  if (!resp_buf) {
+    resp_cap = 512 * 1024;
+    resp_buf = ai_alloc_buf(resp_cap);
+  }
+  if (!body || !esc_txt || !req_json || !resp_buf) {
+    free(body);
+    free(esc_txt);
+    free(req_json);
+    free(resp_buf);
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_send(req, "{\"ok\":false,\"error\":\"Memorie insuficienta\"}",
+                    HTTPD_RESP_USE_STRLEN);
+    return ESP_OK;
+  }
+
+  if (req->content_len <= 0 ||
+      read_req_body(req, body, 2559) != ESP_OK) {
+    free(body);
+    free(esc_txt);
+    free(req_json);
+    free(resp_buf);
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_send(req, "{\"ok\":false,\"error\":\"Body invalid\"}",
+                    HTTPD_RESP_USE_STRLEN);
+    return ESP_OK;
+  }
+
+  cJSON *root = cJSON_Parse(body);
+  free(body);
+  body = NULL;
+  const char *txt_ptr = NULL;
+  char voice[48] = "Charon";
+  if (root) {
+    cJSON *jt = cJSON_GetObjectItem(root, "text");
+    if (cJSON_IsString(jt) && jt->valuestring)
+      txt_ptr = jt->valuestring;
+    cJSON *jv = cJSON_GetObjectItem(root, "voice");
+    if (cJSON_IsString(jv) && jv->valuestring && jv->valuestring[0]) {
+      snprintf(voice, sizeof(voice), "%s", jv->valuestring);
+    }
+  }
+  if (!txt_ptr || !txt_ptr[0]) {
+    if (root)
+      cJSON_Delete(root);
+    free(esc_txt);
+    free(req_json);
+    free(resp_buf);
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_send(req, "{\"ok\":false,\"error\":\"Text gol\"}",
+                    HTTPD_RESP_USE_STRLEN);
+    return ESP_OK;
+  }
+
+  char *txt_copy = ai_alloc_buf(1801);
+  if (txt_copy) {
+    snprintf(txt_copy, 1801, "%s", txt_ptr);
+    json_escape_multiline(txt_copy, esc_txt, 4096);
+    free(txt_copy);
+  } else {
+    json_escape_multiline(txt_ptr, esc_txt, 4096);
+  }
+  if (root)
+    cJSON_Delete(root);
+
+  const char *models[2] = {"gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts"};
+  if (s_working_tts_model[0] &&
+      strcmp(s_working_tts_model, models[1]) == 0) {
+    models[0] = "gemini-3.8-flash-tts";
+    models[1] = "gemini-3.8-flash-lite-tts";
+  }
+
+  char err_msg[192] = "Eroare Gemini TTS.";
+  for (int mi = 0; mi < 2; mi++) {
+    const char *model = models[mi];
+    int req_len = snprintf(
+        req_json, 4608,
+        "{\"model\":\"%s\",\"input\":[{\"type\":\"user_input\",\"content\":[{"
+        "\"type\":\"text\",\"text\":\"%s\",\"annotations\":[{\"type\":"
+        "\"speech_metadata\",\"style\":\"natural, calm, warm, informative "
+        "Romanian male assistant\"}]}]}],\"response_format\":{\"type\":"
+        "\"audio\"},\"generation_config\":{\"speech_config\":[{\"voice\":"
+        "\"%s\"}]}}",
+        model, esc_txt, voice);
+
+    gem_http_ctx_t hctx = {.buf = resp_buf,
+                           .cap = resp_cap,
+                           .len = 0,
+                           .tls_err = 0,
+                           .mbed_err = 0,
+                           .sock_err = 0};
+    esp_http_client_config_t cfg = {
+        .url = "https://generativelanguage.googleapis.com/v1beta/interactions",
+        .method = HTTP_METHOD_POST,
+        .timeout_ms = 25000,
+        .buffer_size = 4096,
+        .buffer_size_tx = 2048,
+        .cert_pem = GOOGLE_ROOT_CA_PEM,
+        .event_handler = gemini_http_evt_cb,
+        .user_data = &hctx,
+    };
+    esp_http_client_handle_t client = esp_http_client_init(&cfg);
+    if (!client)
+      continue;
+    esp_http_client_set_header(client, "Content-Type", "application/json");
+    esp_http_client_set_header(client, "x-goog-api-key",
+                               g_settings.gemini_api_key);
+    esp_http_client_set_post_field(client, req_json, req_len);
+    esp_err_t perf_err = esp_http_client_perform(client);
+    int status = esp_http_client_get_status_code(client);
+    esp_http_client_cleanup(client);
+
+    if (perf_err != ESP_OK || status < 200 || status >= 300) {
+      snprintf(err_msg, sizeof(err_msg), "Gemini TTS (%s) HTTP %d", model,
+               status);
+      if (status == 400 || status == 401 || status == 403)
+        break;
+      continue;
+    }
+
+    cJSON *jresp = cJSON_Parse(resp_buf);
+    if (!jresp) {
+      snprintf(err_msg, sizeof(err_msg), "Raspuns TTS invalid (%s)", model);
+      continue;
+    }
+    const char *b64_audio = NULL;
+    cJSON *steps = cJSON_GetObjectItem(jresp, "steps");
+    if (cJSON_IsArray(steps)) {
+      cJSON *st = NULL;
+      cJSON_ArrayForEach(st, steps) {
+        cJSON *stype = cJSON_GetObjectItem(st, "type");
+        if (!cJSON_IsString(stype) ||
+            strcmp(stype->valuestring, "model_output") != 0)
+          continue;
+        cJSON *cnt = cJSON_GetObjectItem(st, "content");
+        if (!cJSON_IsArray(cnt))
+          continue;
+        cJSON *it = NULL;
+        cJSON_ArrayForEach(it, cnt) {
+          cJSON *ittype = cJSON_GetObjectItem(it, "type");
+          cJSON *itdata = cJSON_GetObjectItem(it, "data");
+          if (cJSON_IsString(ittype) &&
+              strcmp(ittype->valuestring, "audio") == 0 &&
+              cJSON_IsString(itdata) && itdata->valuestring[0]) {
+            b64_audio = itdata->valuestring;
+          }
+        }
+      }
+    }
+    if (!b64_audio) {
+      cJSON *oa = cJSON_GetObjectItem(jresp, "output_audio");
+      if (oa) {
+        cJSON *od = cJSON_GetObjectItem(oa, "data");
+        if (cJSON_IsString(od) && od->valuestring[0])
+          b64_audio = od->valuestring;
+      }
+    }
+
+    if (b64_audio) {
+      size_t b64_len = strlen(b64_audio);
+      size_t max_raw = (b64_len * 3) / 4 + 64;
+      uint8_t *wav_buf = ai_alloc_buf(44 + max_raw);
+      if (wav_buf) {
+        size_t decoded_len = 0;
+        if (mbedtls_base64_decode(wav_buf + 44, max_raw, &decoded_len,
+                                  (const unsigned char *)b64_audio,
+                                  b64_len) == 0 &&
+            decoded_len > 4) {
+          snprintf(s_working_tts_model, sizeof(s_working_tts_model), "%s",
+                   model);
+          cJSON_Delete(jresp);
+          free(esc_txt);
+          free(req_json);
+          free(resp_buf);
+
+          httpd_resp_set_type(req, "audio/wav");
+          if (memcmp(wav_buf + 44, "RIFF", 4) == 0) {
+            httpd_resp_send(req, (const char *)(wav_buf + 44), decoded_len);
+          } else {
+            uint32_t data_sz = (uint32_t)decoded_len;
+            uint32_t riff_sz = 36 + data_sz;
+            uint32_t sr = 24000;
+            uint32_t br = sr * 2;
+            uint8_t hdr[44] = {
+                'R', 'I', 'F', 'F',
+                (uint8_t)(riff_sz & 0xFF), (uint8_t)((riff_sz >> 8) & 0xFF),
+                (uint8_t)((riff_sz >> 16) & 0xFF),
+                (uint8_t)((riff_sz >> 24) & 0xFF),
+                'W', 'A', 'V', 'E', 'f', 'm', 't', ' ', 16, 0, 0, 0, 1, 0, 1, 0,
+                (uint8_t)(sr & 0xFF), (uint8_t)((sr >> 8) & 0xFF),
+                (uint8_t)((sr >> 16) & 0xFF), (uint8_t)((sr >> 24) & 0xFF),
+                (uint8_t)(br & 0xFF), (uint8_t)((br >> 8) & 0xFF),
+                (uint8_t)((br >> 16) & 0xFF), (uint8_t)((br >> 24) & 0xFF),
+                2, 0, 16, 0, 'd', 'a', 't', 'a',
+                (uint8_t)(data_sz & 0xFF), (uint8_t)((data_sz >> 8) & 0xFF),
+                (uint8_t)((data_sz >> 16) & 0xFF),
+                (uint8_t)((data_sz >> 24) & 0xFF)};
+            memcpy(wav_buf, hdr, 44);
+            httpd_resp_send(req, (const char *)wav_buf, 44 + decoded_len);
+          }
+          free(wav_buf);
+          return ESP_OK;
+        }
+        free(wav_buf);
+      }
+      snprintf(err_msg, sizeof(err_msg), "Eroare decodare WAV (%s)", model);
+    } else {
+      snprintf(err_msg, sizeof(err_msg), "Gemini TTS (%s) fara audio", model);
+    }
+    cJSON_Delete(jresp);
+  }
+
+  free(esc_txt);
+  free(req_json);
+  free(resp_buf);
+  httpd_resp_set_type(req, "application/json");
+  char out_err[256];
+  snprintf(out_err, sizeof(out_err), "{\"ok\":false,\"error\":\"%s\"}", err_msg);
+  httpd_resp_send(req, out_err, HTTPD_RESP_USE_STRLEN);
+  return ESP_OK;
 }
 
 static esp_err_t ai_ask_post_handler(httpd_req_t *req) {
@@ -2453,9 +2710,10 @@ static esp_err_t ai_ask_post_handler(httpd_req_t *req) {
   }
   json_escape_multiline(reply, esc_reply, 3600);
   if (ok) {
-    snprintf(resp_json, 3900,
-             "{\"ok\":true,\"answer\":\"%s\",\"model\":\"%s\",\"rules_changed\":%s}",
-             esc_reply, used_model, rules_changed ? "true" : "false");
+    snprintf(
+        resp_json, 3900,
+        "{\"ok\":true,\"answer\":\"%s\",\"model\":\"%s\",\"rules_changed\":%s}",
+        esc_reply, used_model, rules_changed ? "true" : "false");
   } else {
     snprintf(resp_json, 3900, "{\"ok\":false,\"error\":\"%s\"}", esc_reply);
   }
@@ -3360,6 +3618,9 @@ esp_err_t local_web_server_init(void) {
       {.uri = "/api/ai/ask",
        .method = HTTP_POST,
        .handler = ai_ask_post_handler},
+      {.uri = "/api/ai/tts",
+       .method = HTTP_POST,
+       .handler = ai_tts_post_handler},
       {.uri = "/api/ai/rules",
        .method = HTTP_GET,
        .handler = ai_rules_get_handler},
