@@ -1,5 +1,5 @@
 {
-  "version": "v1.1.1",
+  "version": "v1.1.2",
   "url": "https://raw.githubusercontent.com/petruleonard/deye-smart-energy/main/build/deye_esp32_s3_bridge.bin",
-  "notes": "v1.1.1: Buffer 3MB PSRAM + parsare rapida fara cJSON pentru raspunsuri lungi Gemini TTS (Charon) + timeout proxy marit."
+  "notes": "v1.1.2: Vocea Gemini TTS (Charon) mutata direct pe telefonul Android in DeyeSmartEnergyAndroid (fara blocarea ESP32-S3)."
 }
