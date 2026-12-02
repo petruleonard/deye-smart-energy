@@ -890,6 +890,120 @@
     }
 
     /* AI Assistant Full-Height Mobile View */
+    .ai-rules-card {
+      padding: 11px 12px;
+      margin-bottom: 10px;
+    }
+
+    .ai-rules-hdr {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+
+    .ai-rules-title {
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.4px;
+      color: #93c5fd;
+      text-transform: uppercase;
+    }
+
+    .ai-rules-count {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #60a5fa;
+    }
+
+    .ai-rules-list {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .ai-rule-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 10px;
+      border-radius: 12px;
+      border: 1px solid rgba(56, 189, 248, 0.2);
+      background: rgba(10, 20, 36, 0.72);
+    }
+
+    .ai-rule-item.off {
+      opacity: 0.58;
+    }
+
+    .ai-rule-info {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .ai-rule-text {
+      font-size: 13px;
+      font-weight: 600;
+      color: #e2e8f0;
+      line-height: 1.35;
+      word-break: break-word;
+    }
+
+    .ai-rule-idx {
+      color: #fbbf24;
+      font-weight: 800;
+      margin-right: 4px;
+    }
+
+    .ai-rule-meta {
+      margin-top: 3px;
+      font-size: 11px;
+      color: #94a3b8;
+    }
+
+    .ai-rule-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .ai-rule-toggle {
+      min-width: 44px;
+      padding: 5px 9px;
+      border-radius: 8px;
+      border: 1px solid rgba(52, 211, 153, 0.45);
+      background: rgba(16, 185, 129, 0.18);
+      color: #34d399;
+      font-size: 11.5px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    .ai-rule-toggle.off {
+      border-color: rgba(148, 163, 184, 0.35);
+      background: rgba(51, 65, 85, 0.45);
+      color: #94a3b8;
+    }
+
+    .ai-rule-del {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      border: 1px solid rgba(248, 113, 113, 0.45);
+      background: rgba(239, 68, 68, 0.14);
+      color: #f87171;
+      font-size: 16px;
+      font-weight: 800;
+      line-height: 1;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
     .ai-card-shell {
       display: flex;
       flex-direction: column;
@@ -1857,6 +1971,16 @@
         <button type="button" class="back-btn" onclick="openView('view-live')">&#8592; Live</button>
       </div>
 
+      <div class="glass-card ai-rules-card">
+        <div class="ai-rules-hdr">
+          <span class="ai-rules-title">&#x1F514; Reguli &amp; Alerte Argus AI</span>
+          <span class="ai-rules-count" id="aiRulesCount">0/0 active</span>
+        </div>
+        <div class="ai-rules-list" id="aiRulesList">
+          <div style="font-size:12px;color:#94a3b8;">Se &#xEE;ncarc&#x103; regulile...</div>
+        </div>
+      </div>
+
       <div class="glass-card ai-card-shell">
         <div class="ai-quick-grid">
           <button type="button" class="ai-chip-btn"
@@ -2495,6 +2619,9 @@
       if (viewId === "view-history") {
         loadHistoryData();
         loadChartData();
+      }
+      if (viewId === "view-ai") {
+        loadAiRules();
       }
       if (viewId === "view-settings") {
         unlockAndLoadSettings();
@@ -3804,6 +3931,7 @@
         if (waitRow) waitRow.remove();
         if (r.ok && j.ok) {
           appendAiBotBubble(j.answer || "R\u0103spuns primit.");
+          if (j.rules_changed) loadAiRules();
         } else {
           appendAiBotBubble(j.error || "Eroare comunicare cu API-ul Gemini.", true);
         }
@@ -3818,6 +3946,88 @@
         gAiAbortCtrl = null;
         setAiBusy(false);
       }
+    }
+
+    function escHtml(s) {
+      return String(s == null ? "" : s)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    async function loadAiRules() {
+      const list = document.getElementById("aiRulesList");
+      const cnt = document.getElementById("aiRulesCount");
+      if (!list) return;
+      try {
+        const r = await fetch("/api/ai/rules");
+        const j = await r.json();
+        if (r.ok && j.ok) {
+          renderAiRules(j.rules || []);
+        } else {
+          list.innerHTML = '<div style="font-size:12px;color:#f87171;">Eroare la citirea regulilor.</div>';
+        }
+      } catch (_) {
+        if (cnt) cnt.textContent = "--";
+      }
+    }
+
+    function renderAiRules(rules) {
+      const list = document.getElementById("aiRulesList");
+      const cnt = document.getElementById("aiRulesCount");
+      if (!list) return;
+      const total = rules.length;
+      const active = rules.filter(x => x.enabled !== false).length;
+      if (cnt) cnt.textContent = active + "/" + total + " active";
+      if (!total) {
+        list.innerHTML = '<div style="font-size:12px;color:#94a3b8;">Nicio regul&#x103; setat&#x103;. Cere-i lui Argus o alert&#x103; (ex: &bdquo;Anun&#x21B;&#x103;-m&#x103; pe Telegram dac&#x103; priza Buc&#x103;t&#x103;rie consum&#x103; peste 10W &icirc;ntre 19:00 &#x219;i 06:00&rdquo;).</div>';
+        return;
+      }
+      list.innerHTML = rules.map(rule => {
+        const idx = rule.index;
+        const on = rule.enabled !== false;
+        const interval = (rule.start_hhmm && rule.end_hhmm)
+          ? (escHtml(rule.start_hhmm) + "\u2013" + escHtml(rule.end_hhmm))
+          : "Non-stop";
+        const last = rule.last_triggered_at ? (" \u2022 Ultima alert\u0103: " + escHtml(rule.last_triggered_at)) : "";
+        return (
+          '<div class="ai-rule-item' + (on ? "" : " off") + '">' +
+            '<div class="ai-rule-info">' +
+              '<div class="ai-rule-text"><span class="ai-rule-idx">#' + idx + '</span>' + escHtml(rule.text || "") + '</div>' +
+              '<div class="ai-rule-meta">Interval: ' + interval + last + '</div>' +
+            '</div>' +
+            '<div class="ai-rule-actions">' +
+              '<button type="button" class="ai-rule-toggle' + (on ? "" : " off") + '" onclick="toggleAiRule(' + idx + ',' + (!on) + ')">' + (on ? "ON" : "OFF") + '</button>' +
+              '<button type="button" class="ai-rule-del" title="\u0218terge regula" aria-label="\u0218terge regula" onclick="deleteAiRule(' + idx + ')">-</button>' +
+            '</div>' +
+          '</div>'
+        );
+      }).join("");
+    }
+
+    async function toggleAiRule(index, enabled) {
+      try {
+        const r = await fetch("/api/ai/rules", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "toggle", index, enabled }),
+        });
+        const j = await r.json();
+        if (r.ok && j.ok) renderAiRules(j.rules || []);
+      } catch (_) { }
+    }
+
+    async function deleteAiRule(index) {
+      try {
+        const r = await fetch("/api/ai/rules", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "delete", index }),
+        });
+        const j = await r.json();
+        if (r.ok && j.ok) renderAiRules(j.rules || []);
+      } catch (_) { }
     }
 
     function askAiPreset(q) {
@@ -4494,7 +4704,8 @@
       pBtn.textContent = pwr ? "ON" : "OFF"; pBtn.style.background = pwr ? "#10b981" : "#1e293b";
       pBtn.style.borderColor = pwr ? "#34d399" : "#475569"; pBtn.style.color = pwr ? "#ffffff" : "#94a3b8";
       document.querySelectorAll(".dehum-mode-btn").forEach(btn => {
-        const active = pwr && (btn.getAttribute("data-mode") === modeStr);
+        const dm = btn.getAttribute("data-mode");
+        const active = pwr && (dm === modeStr || (dm === "cleaning" && modeStr === "continuous"));
         btn.disabled = !pwr; btn.style.background = active ? "#059669" : "#0f172a";
         btn.style.borderColor = active ? "#34d399" : "#334155"; btn.style.color = active ? "#ffffff" : "#94a3b8";
         btn.style.opacity = pwr ? "1" : "0.5"; btn.style.cursor = pwr ? "pointer" : "not-allowed";

@@ -1,5 +1,6 @@
 #include "local_web_server.h"
 #include "ac_control.h"
+#include "ai_rules.h"
 #include "app_config.h"
 #include "app_settings.h"
 #include "cJSON.h"
@@ -1736,6 +1737,8 @@ static void fetch_open_meteo_7d(char *out, size_t out_sz) {
   free(resp);
 }
 
+static void *ai_alloc_buf(size_t sz);
+
 static void build_inverter_ai_context(const char *extra_bat_info, char *out,
                                       size_t out_sz) {
   deye_data_t d;
@@ -1789,6 +1792,10 @@ static void build_inverter_ai_context(const char *extra_bat_info, char *out,
     }
     tuya_devices_ai_summary(smart + spos, 1600 - spos);
   }
+  char *rules_ctx = ai_alloc_buf(1024);
+  if (rules_ctx) {
+    ai_rules_format_context(rules_ctx, 1024);
+  }
 
   if (!d.logger_connected) {
     snprintf(
@@ -1802,14 +1809,16 @@ static void build_inverter_ai_context(const char *extra_bat_info, char *out,
         "- Istoric Luna (%s): %s\n"
         "- Istoric An (%s): %s\n"
         "- Istoric Total: %s\n"
-        "DISPOZITIVE SMART (Tuya & AC, read-only):\n%s%s",
+        "DISPOZITIVE SMART (Tuya & AC, read-only):\n%s%s%s",
         day_s,
         (extra_bat_info && extra_bat_info[0]) ? extra_bat_info : "nespecificat",
         day_s, h_day, mon_s, h_mon, yr_s, h_yr, h_tot,
         (smart && smart[0]) ? smart : "- niciun dispozitiv smart inregistrat\n",
-        meteo ? meteo : "");
+        meteo ? meteo : "",
+        rules_ctx ? rules_ctx : "");
     free(smart);
     free(meteo);
+    free(rules_ctx);
     return;
   }
 
@@ -1834,7 +1843,7 @@ static void build_inverter_ai_context(const char *extra_bat_info, char *out,
       "- Istoric Luna (%s): %s\n"
       "- Istoric An (%s): %s\n"
       "- Istoric Total: %s\n"
-      "DISPOZITIVE SMART (Tuya & AC, read-only):\n%s%s",
+      "DISPOZITIVE SMART (Tuya & AC, read-only):\n%s%s%s",
       day_s, d.logger_connected ? "DA" : "NU",
       (g_settings.inv_phases == 3) ? "Trifazat 3F" : "Monofazat 1F",
       (unsigned long)d.inverter_rated_w, d.inverter_temp_c, d.inverter_sn,
@@ -1855,9 +1864,11 @@ static void build_inverter_ai_context(const char *extra_bat_info, char *out,
       (extra_bat_info && extra_bat_info[0]) ? extra_bat_info : "standard",
       day_s, h_day, mon_s, h_mon, yr_s, h_yr, h_tot,
       (smart && smart[0]) ? smart : "- niciun dispozitiv smart inregistrat\n",
-      meteo ? meteo : "");
+      meteo ? meteo : "",
+      rules_ctx ? rules_ctx : "");
   free(smart);
   free(meteo);
+  free(rules_ctx);
 }
 
 static bool gemini_extract_text(const char *json, char *out, size_t out_sz) {
@@ -2264,17 +2275,109 @@ static bool gemini_call_with_fallback(const char *full_prompt, char *out_reply,
   return false;
 }
 
+static bool argus_ask_internal(const char *question, const char *bat_info,
+                               char *reply, size_t reply_sz,
+                               char *used_model, size_t model_sz,
+                               bool *out_rules_changed) {
+  if (out_rules_changed) *out_rules_changed = false;
+  char *ctx = ai_alloc_buf(5600);
+  char *prompt = ai_alloc_buf(8192);
+  if (!ctx || !prompt) {
+    free(ctx);
+    free(prompt);
+    snprintf(reply, reply_sz, "Memorie insuficienta");
+    return false;
+  }
+
+  build_inverter_ai_context(bat_info, ctx, 5600);
+  snprintf(
+      prompt, 8192,
+      "Ești Argus, asistentul AI Solar al aplicației Deye Smart Energy "
+      "(funcție strict READ-ONLY pentru invertor: NU modifici setări în invertor). "
+      "Răspunde direct la întrebare în limba română corectă, obligatoriu cu "
+      "diacritice (ă, â, î, ș, ț), clar, pe înțelesul oricui și concis (fără "
+      "simboluri markdown ** sau `). "
+      "IMPORTANT: NU te saluta și NU te prezenta din nou (nu începe cu 'Salut! "
+      "Sunt Argus...') decât dacă utilizatorul doar te salută. "
+      "Dacă utilizatorul îți cere explicit să trimiți informarea/răspunsul pe "
+      "Telegram, adaugă exact la sfârșitul răspunsului tag-ul [SEND_TELEGRAM]. "
+      "REGULI & ALERTE AUTOMATE PE TELEGRAM:\n"
+      "- Dacă proprietarul îți cere să monitorizezi un parametru sau să trimiți o alertă/notificare pe Telegram "
+      "(ex: 'Daca priza Bucatarie trece de 10W intre 19:00 si 06:00, anunta-ma' sau 'Alerta daca bateria scade sub 20%%'), "
+      "CONFIRMĂ scurt în română că ai adăugat regula și include OBLIGATORIU la final exact un bloc JSON pe o linie:\n"
+      "[ADD_RULE]{\"text\":\"Descriere scurta\",\"source\":\"plug|sensor|dehum|ac|inverter\",\"target_name\":\"Nume dispozitiv sau gol\",\"metric\":\"watts|avg_watts|voltage|current_ma|kwh_today|temp|humidity|current_humidity|battery_soc|pv_power_w|load_power_w|grid_power_w|grid_volts|inverter_temp_c|power\",\"op\":\">|>=|<|<=|==|!=\",\"threshold\":10,\"start_hhmm\":\"19:00\",\"end_hhmm\":\"06:00\",\"min_minutes\":0,\"cooldown_min\":30}[/ADD_RULE]\n"
+      "- Dacă cere 'dacă are tensiune' pe o priză, folosește metric 'voltage', op '>', threshold 50. Dacă nu e menționat interval orar, lasă start_hhmm și end_hhmm goale \"\".\n"
+      "- Pentru stări pornit/oprit la metric 'power', folosește threshold 1 (pornit) sau 0 (oprit) și op '=='.\n"
+      "- Dacă cere să șteargă o regulă (ex: 'șterge regula 1', 'elimină regula doi'), confirmă scurt și include la final [DEL_RULE]{\"index\":1}[/DEL_RULE].\n"
+      "- Dacă cere să oprească/pornească o regulă (ex: 'oprește regula 1', 'activează regula 2'), include [TOGGLE_RULE]{\"index\":1,\"enabled\":false}[/TOGGLE_RULE].\n"
+      "- Dacă cere să șteargă toate regulile, include [CLEAR_RULES].\n"
+      "Folosește strict datele reale de mai jos:\n\n"
+      "%s\n"
+      "ÎNTREBARE UTILIZATOR: %s",
+      ctx, question);
+
+  deye_modbus_set_scan_paused(true);
+  vTaskDelay(pdMS_TO_TICKS(120));
+  bool ok = gemini_call_with_fallback(prompt, reply, reply_sz, used_model, model_sz);
+  deye_modbus_set_scan_paused(false);
+  if (ok) {
+    ai_rules_process_ai_tags(reply, out_rules_changed);
+  }
+  free(ctx);
+  free(prompt);
+  return ok;
+}
+
+bool argus_ask_text(const char *question, const char *bat_info,
+                    char *out_reply, size_t out_sz, bool *out_rules_changed) {
+  char used_model[48] = {0};
+  return argus_ask_internal(question, bat_info, out_reply, out_sz, used_model,
+                            sizeof(used_model), out_rules_changed);
+}
+
+static esp_err_t ai_rules_get_handler(httpd_req_t *req) {
+  char *buf = ai_alloc_buf(4096);
+  if (!buf) {
+    httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "OOM");
+    return ESP_OK;
+  }
+  ai_rules_get_json(buf, 4096);
+  httpd_resp_set_type(req, "application/json");
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+  httpd_resp_send(req, buf, HTTPD_RESP_USE_STRLEN);
+  free(buf);
+  return ESP_OK;
+}
+
+static esp_err_t ai_rules_post_handler(httpd_req_t *req) {
+  char body[256] = {0};
+  int r = httpd_req_recv(req, body, sizeof(body) - 1);
+  if (r > 0) body[r] = '\0';
+  cJSON *j = cJSON_Parse(body);
+  if (j) {
+    const char *act = cJSON_GetStringValue(cJSON_GetObjectItem(j, "action"));
+    cJSON *ix = cJSON_GetObjectItem(j, "index");
+    if (act && strcmp(act, "delete") == 0 && cJSON_IsNumber(ix)) {
+      ai_rules_delete(ix->valueint);
+    } else if (act && strcmp(act, "toggle") == 0 && cJSON_IsNumber(ix)) {
+      cJSON *en = cJSON_GetObjectItem(j, "enabled");
+      int st = cJSON_IsBool(en) ? (cJSON_IsTrue(en) ? 1 : 0) : -1;
+      ai_rules_toggle(ix->valueint, st);
+    } else if (act && strcmp(act, "clear") == 0) {
+      ai_rules_clear_all();
+    }
+    cJSON_Delete(j);
+  }
+  return ai_rules_get_handler(req);
+}
+
 static esp_err_t ai_ask_post_handler(httpd_req_t *req) {
   char *body = ai_alloc_buf(1536);
-  char *ctx = ai_alloc_buf(4800);
-  char *prompt = ai_alloc_buf(6600);
   char *reply = ai_alloc_buf(3072);
   char *esc_reply = ai_alloc_buf(3600);
   char *resp_json = ai_alloc_buf(3900);
-  if (!body || !ctx || !prompt || !reply || !esc_reply || !resp_json) {
+  if (!body || !reply || !esc_reply || !resp_json) {
     free(body);
-    free(ctx);
-    free(prompt);
     free(reply);
     free(esc_reply);
     free(resp_json);
@@ -2286,8 +2389,6 @@ static esp_err_t ai_ask_post_handler(httpd_req_t *req) {
 
   if (read_req_body(req, body, 1535) != ESP_OK) {
     free(body);
-    free(ctx);
-    free(prompt);
     free(reply);
     free(esc_reply);
     free(resp_json);
@@ -2306,35 +2407,10 @@ static esp_err_t ai_ask_post_handler(httpd_req_t *req) {
             sizeof(question) - 1);
   }
 
-  build_inverter_ai_context(bat_info, ctx, 4800);
-  snprintf(
-      prompt, 6600,
-      "Ești Argus, asistentul AI Solar al aplicației Deye Smart Energy "
-      "(funcție strict READ-ONLY: doar citești, interpretezi și explici, NU "
-      "modifici niciodată setări în invertor). "
-      "Răspunde direct la întrebare în limba română corectă, obligatoriu cu "
-      "diacritice (ă, â, î, ș, ț), clar, pe înțelesul oricui și concis (fără "
-      "simboluri markdown ** sau `). "
-      "IMPORTANT: NU te saluta și NU te prezenta din nou (nu începe cu 'Salut! "
-      "Sunt Argus...') decât dacă utilizatorul doar te salută. "
-      "Dacă utilizatorul îți cere explicit să trimiți informarea/răspunsul pe "
-      "Telegram, adaugă exact la sfârșitul răspunsului tag-ul [SEND_TELEGRAM] "
-      "(serverul ESP32-S3 îl va trimite automat pe Telegram). "
-      "ESP32-S3 comunică cu loggerul Solarman prin Wi-Fi / LAN (TCP port "
-      "8899), iar setările bateriei (capacitate, rezervă autonomie, Mod Vară) "
-      "sunt salvate local în NVS. "
-      "Folosește strict datele reale de mai jos (dacă invertorul este "
-      "DECONECTAT și istoricul e 0, spune clar acest lucru):\n\n"
-      "%s\n"
-      "ÎNTREBARE UTILIZATOR: %s",
-      ctx, question);
-
   char used_model[48] = {0};
-  deye_modbus_set_scan_paused(true);
-  vTaskDelay(pdMS_TO_TICKS(120));
-  bool ok = gemini_call_with_fallback(prompt, reply, 3072, used_model,
-                                      sizeof(used_model));
-  deye_modbus_set_scan_paused(false);
+  bool rules_changed = false;
+  bool ok = argus_ask_internal(question, bat_info, reply, 3072, used_model,
+                               sizeof(used_model), &rules_changed);
   if (ok) {
     char *tg_tag = strstr(reply, "[SEND_TELEGRAM]");
     bool want_tg = (tg_tag != NULL);
@@ -2378,8 +2454,8 @@ static esp_err_t ai_ask_post_handler(httpd_req_t *req) {
   json_escape_multiline(reply, esc_reply, 3600);
   if (ok) {
     snprintf(resp_json, 3900,
-             "{\"ok\":true,\"answer\":\"%s\",\"model\":\"%s\"}", esc_reply,
-             used_model);
+             "{\"ok\":true,\"answer\":\"%s\",\"model\":\"%s\",\"rules_changed\":%s}",
+             esc_reply, used_model, rules_changed ? "true" : "false");
   } else {
     snprintf(resp_json, 3900, "{\"ok\":false,\"error\":\"%s\"}", esc_reply);
   }
@@ -2389,8 +2465,6 @@ static esp_err_t ai_ask_post_handler(httpd_req_t *req) {
   httpd_resp_send(req, resp_json, HTTPD_RESP_USE_STRLEN);
 
   free(body);
-  free(ctx);
-  free(prompt);
   free(reply);
   free(esc_reply);
   free(resp_json);
@@ -3286,6 +3360,12 @@ esp_err_t local_web_server_init(void) {
       {.uri = "/api/ai/ask",
        .method = HTTP_POST,
        .handler = ai_ask_post_handler},
+      {.uri = "/api/ai/rules",
+       .method = HTTP_GET,
+       .handler = ai_rules_get_handler},
+      {.uri = "/api/ai/rules",
+       .method = HTTP_POST,
+       .handler = ai_rules_post_handler},
       {.uri = "/api/ai/audit",
        .method = HTTP_POST,
        .handler = ai_audit_post_handler},

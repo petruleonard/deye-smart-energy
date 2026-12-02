@@ -13,6 +13,7 @@ idf_component_register(
         "telegram_notify.c"
         "ac_control.c"
         "tuya_devices.c"
+        "ai_rules.c"
     INCLUDE_DIRS
         "."
     EMBED_TXTFILES

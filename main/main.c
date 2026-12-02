@@ -14,6 +14,7 @@
 #include "deye_data.h"
 #include "deye_modbus.h"
 #include "history_store.h"
+#include "ai_rules.h"
 #include "local_web_server.h"
 #include "solarman_v5.h"
 #include "sys_metrics.h"
@@ -92,6 +93,7 @@ void app_main(void)
     start_mdns_service();
     esp_err_t web_err = local_web_server_init();
     deye_modbus_init();
+    ai_rules_init();
 
     xTaskCreate(boot_button_task, "boot_btn", 2048, NULL, 3, NULL);
 
