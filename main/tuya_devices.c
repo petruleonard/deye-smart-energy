@@ -769,14 +769,16 @@ static cJSON *dp_find(cJSON *dps, const char *k1, const char *k2) {
     return v;
 }
 
-static double plug_update_daily_kwh(const char *did, double watts, double *out_avg_w) {
-    if (out_avg_w) *out_avg_w = watts;
+static double plug_update_daily_kwh(const char *did, double watts, bool has_cloud_kwh, double cloud_kwh, double *out_avg_w) {
+    if (out_avg_w) *out_avg_w = (watts > 5.0) ? watts : 0.0;
     if (!did || !did[0]) return 0.0;
     time_t now = time(NULL);
     struct tm tm_now = {0};
     localtime_r(&now, &tm_now);
     char today[16];
     snprintf(today, sizeof(today), "%04d-%02d-%02d", tm_now.tm_year + 1900, tm_now.tm_mon + 1, tm_now.tm_mday);
+    double elapsed_s = (double)(tm_now.tm_hour * 3600 + tm_now.tm_min * 60 + tm_now.tm_sec);
+    if (elapsed_s < 0.0) elapsed_s = 0.0;
 
     xSemaphoreTake(s_td_mutex, portMAX_DELAY);
     cJSON *stats = cJSON_GetObjectItem(s_store, "plug_energy_stats");
@@ -790,9 +792,11 @@ static double plug_update_daily_kwh(const char *did, double watts, double *out_a
     if (!cJSON_IsObject(rec) || strcmp(jstr(rec, "date", ""), today) != 0) {
         cJSON_DeleteItemFromObject(stats, did);
         rec = cJSON_AddObjectToObject(stats, did);
+        kwh = (has_cloud_kwh && cloud_kwh > 0.0) ? cloud_kwh : 0.0;
+        active_s = (kwh > 0.0 && watts > 5.0) ? elapsed_s : 0.0;
         cJSON_AddStringToObject(rec, "date", today);
-        cJSON_AddNumberToObject(rec, "kwh", 0.0);
-        cJSON_AddNumberToObject(rec, "active_s", 0.0);
+        cJSON_AddNumberToObject(rec, "kwh", kwh);
+        cJSON_AddNumberToObject(rec, "active_s", active_s);
         cJSON_AddNumberToObject(rec, "last_ts", (double)now);
         cJSON_AddNumberToObject(rec, "last_w", watts);
     } else {
@@ -806,11 +810,19 @@ static double plug_update_daily_kwh(const char *did, double watts, double *out_a
         double last_w = cJSON_IsNumber(wj) ? wj->valuedouble : watts;
         double dt = (double)now - last_ts;
         if (dt > 0.0 && dt <= 14400.0) {
-            kwh += (((last_w + watts) / 2.0) * dt) / 3600000.0;
-            if (last_w > 2.0 && watts > 2.0) {
+            if (!has_cloud_kwh) {
+                kwh += (((last_w + watts) / 2.0) * dt) / 3600000.0;
+            }
+            if (last_w > 5.0 && watts > 5.0) {
                 active_s += dt;
-            } else if (last_w > 2.0 || watts > 2.0) {
+            } else if (last_w > 5.0 || watts > 5.0) {
                 active_s += dt / 2.0;
+            }
+        }
+        if (has_cloud_kwh) {
+            kwh = cloud_kwh;
+            if (active_s < 10.0 && cloud_kwh > 0.0 && watts > 5.0) {
+                active_s = elapsed_s;
             }
         }
         cJSON_DeleteItemFromObject(rec, "kwh"); cJSON_AddNumberToObject(rec, "kwh", kwh);
@@ -821,9 +833,9 @@ static double plug_update_daily_kwh(const char *did, double watts, double *out_a
     td_save_store();
     xSemaphoreGive(s_td_mutex);
     if (out_avg_w) {
-        if (active_s >= 10.0) {
+        if (active_s >= 10.0 && kwh > 0.0) {
             *out_avg_w = kwh * 1000.0 / (active_s / 3600.0);
-        } else if (watts > 2.0) {
+        } else if (watts > 5.0) {
             *out_avg_w = watts;
         } else {
             *out_avg_w = 0.0;
@@ -1124,11 +1136,11 @@ static cJSON *dps_to_state(tuya_dev_kind_t kind, cJSON *dps, const char *did, cJ
             td_eff_creds(dev, reg, sizeof(reg), cid, sizeof(cid), sec, sizeof(sec));
             if (cid[0] && sec[0] && tuya_cloud_read_plug_today_stats(reg, cid, sec, did, &kwh, &avg_w)) {
                 got_cloud = true;
-                if (avg_w <= 0.0 && watts > 2.0) avg_w = watts;
+                kwh = plug_update_daily_kwh(did, watts, true, kwh, &avg_w);
             }
         }
         if (!got_cloud) {
-            kwh = plug_update_daily_kwh(did, watts, &avg_w);
+            kwh = plug_update_daily_kwh(did, watts, false, 0.0, &avg_w);
         }
         cJSON_AddNumberToObject(st, "watts", watts);
         cJSON_AddNumberToObject(st, "avg_watts", avg_w);
