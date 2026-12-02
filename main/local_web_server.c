@@ -2405,10 +2405,14 @@ static esp_err_t ai_tts_post_handler(httpd_req_t *req) {
   char *body = ai_alloc_buf(2560);
   char *esc_txt = ai_alloc_buf(4096);
   char *req_json = ai_alloc_buf(4608);
-  size_t resp_cap = 1024 * 1024;
+  size_t resp_cap = 3 * 1024 * 1024;
   char *resp_buf = ai_alloc_buf(resp_cap);
   if (!resp_buf) {
-    resp_cap = 512 * 1024;
+    resp_cap = 2 * 1024 * 1024;
+    resp_buf = ai_alloc_buf(resp_cap);
+  }
+  if (!resp_buf) {
+    resp_cap = 1024 * 1024;
     resp_buf = ai_alloc_buf(resp_cap);
   }
   if (!body || !esc_txt || !req_json || !resp_buf) {
@@ -2500,8 +2504,8 @@ static esp_err_t ai_tts_post_handler(httpd_req_t *req) {
     esp_http_client_config_t cfg = {
         .url = "https://generativelanguage.googleapis.com/v1beta/interactions",
         .method = HTTP_METHOD_POST,
-        .timeout_ms = 25000,
-        .buffer_size = 4096,
+        .timeout_ms = 35000,
+        .buffer_size = 16384,
         .buffer_size_tx = 2048,
         .cert_pem = GOOGLE_ROOT_CA_PEM,
         .event_handler = gemini_http_evt_cb,
@@ -2526,46 +2530,34 @@ static esp_err_t ai_tts_post_handler(httpd_req_t *req) {
       continue;
     }
 
-    cJSON *jresp = cJSON_Parse(resp_buf);
-    if (!jresp) {
-      snprintf(err_msg, sizeof(err_msg), "Raspuns TTS invalid (%s)", model);
+    if (hctx.len + 2 >= resp_cap) {
+      snprintf(err_msg, sizeof(err_msg), "Raspuns audio prea mare (%s)", model);
       continue;
     }
+
     const char *b64_audio = NULL;
-    cJSON *steps = cJSON_GetObjectItem(jresp, "steps");
-    if (cJSON_IsArray(steps)) {
-      cJSON *st = NULL;
-      cJSON_ArrayForEach(st, steps) {
-        cJSON *stype = cJSON_GetObjectItem(st, "type");
-        if (!cJSON_IsString(stype) ||
-            strcmp(stype->valuestring, "model_output") != 0)
+    size_t b64_len = 0;
+    const char *scan = resp_buf;
+    while ((scan = strstr(scan, "\"data\"")) != NULL) {
+      const char *p = scan + 6;
+      while (*p == ' ' || *p == ':' || *p == '\t')
+        p++;
+      if (*p == '"') {
+        p++;
+        const char *q = strchr(p, '"');
+        if (q && (size_t)(q - p) > b64_len) {
+          b64_audio = p;
+          b64_len = (size_t)(q - p);
+        }
+        if (q) {
+          scan = q + 1;
           continue;
-        cJSON *cnt = cJSON_GetObjectItem(st, "content");
-        if (!cJSON_IsArray(cnt))
-          continue;
-        cJSON *it = NULL;
-        cJSON_ArrayForEach(it, cnt) {
-          cJSON *ittype = cJSON_GetObjectItem(it, "type");
-          cJSON *itdata = cJSON_GetObjectItem(it, "data");
-          if (cJSON_IsString(ittype) &&
-              strcmp(ittype->valuestring, "audio") == 0 &&
-              cJSON_IsString(itdata) && itdata->valuestring[0]) {
-            b64_audio = itdata->valuestring;
-          }
         }
       }
-    }
-    if (!b64_audio) {
-      cJSON *oa = cJSON_GetObjectItem(jresp, "output_audio");
-      if (oa) {
-        cJSON *od = cJSON_GetObjectItem(oa, "data");
-        if (cJSON_IsString(od) && od->valuestring[0])
-          b64_audio = od->valuestring;
-      }
+      scan += 6;
     }
 
-    if (b64_audio) {
-      size_t b64_len = strlen(b64_audio);
+    if (b64_audio && b64_len > 16) {
       size_t max_raw = (b64_len * 3) / 4 + 64;
       uint8_t *wav_buf = ai_alloc_buf(44 + max_raw);
       if (wav_buf) {
@@ -2576,15 +2568,14 @@ static esp_err_t ai_tts_post_handler(httpd_req_t *req) {
             decoded_len > 4) {
           snprintf(s_working_tts_model, sizeof(s_working_tts_model), "%s",
                    model);
-          cJSON_Delete(jresp);
           free(esc_txt);
           free(req_json);
           free(resp_buf);
 
           httpd_resp_set_type(req, "audio/wav");
-          if (memcmp(wav_buf + 44, "RIFF", 4) == 0) {
-            httpd_resp_send(req, (const char *)(wav_buf + 44), decoded_len);
-          } else {
+          const char *send_ptr = (const char *)(wav_buf + 44);
+          size_t send_len = decoded_len;
+          if (memcmp(wav_buf + 44, "RIFF", 4) != 0) {
             uint32_t data_sz = (uint32_t)decoded_len;
             uint32_t riff_sz = 36 + data_sz;
             uint32_t sr = 24000;
@@ -2604,8 +2595,19 @@ static esp_err_t ai_tts_post_handler(httpd_req_t *req) {
                 (uint8_t)((data_sz >> 16) & 0xFF),
                 (uint8_t)((data_sz >> 24) & 0xFF)};
             memcpy(wav_buf, hdr, 44);
-            httpd_resp_send(req, (const char *)wav_buf, 44 + decoded_len);
+            send_ptr = (const char *)wav_buf;
+            send_len = 44 + decoded_len;
           }
+          size_t off = 0;
+          while (off < send_len) {
+            size_t chunk = send_len - off;
+            if (chunk > 16384)
+              chunk = 16384;
+            if (httpd_resp_send_chunk(req, send_ptr + off, chunk) != ESP_OK)
+              break;
+            off += chunk;
+          }
+          httpd_resp_send_chunk(req, NULL, 0);
           free(wav_buf);
           return ESP_OK;
         }
@@ -2615,7 +2617,6 @@ static esp_err_t ai_tts_post_handler(httpd_req_t *req) {
     } else {
       snprintf(err_msg, sizeof(err_msg), "Gemini TTS (%s) fara audio", model);
     }
-    cJSON_Delete(jresp);
   }
 
   free(esc_txt);
