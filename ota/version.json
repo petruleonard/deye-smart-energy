@@ -1,5 +1,5 @@
 {
-  "version": "v1.0.9",
+  "version": "v1.1.0",
   "url": "https://raw.githubusercontent.com/petruleonard/deye-smart-energy/main/build/deye_esp32_s3_bridge.bin",
-  "notes": "v1.0.9: Pornire rapida a vocii Gemini (Charon) pe bucati cu pre-incarcare in fundal + toate functiile v1.0.8."
+  "notes": "v1.1.0: Conversatie vocala cu Argus AI si voce masculina naturala Gemini (Charon) in serverul local si aplicatia Android (versiunea stabila)."
 }

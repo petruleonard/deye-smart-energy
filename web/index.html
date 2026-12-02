@@ -3926,16 +3926,6 @@
     let gAiAudioEl = null;
     let gAiAudioUrl = null;
     let gAiTtsAbort = null;
-    let gAiSpeakGen = 0;
-    let gAndroidAudioDoneResolve = null;
-
-    window.onAndroidAudioEnded = function() {
-      if (gAndroidAudioDoneResolve) {
-        const fn = gAndroidAudioDoneResolve;
-        gAndroidAudioDoneResolve = null;
-        fn();
-      }
-    };
 
     function updateAiVoiceBtn() {
       const b = document.getElementById("btnAiVoiceToggle");
@@ -3982,8 +3972,6 @@
     }
 
     function stopArgusSpeech() {
-      gAiSpeakGen++;
-      window.onAndroidAudioEnded();
       try { if (gAiTtsAbort) gAiTtsAbort.abort(); } catch (_) {}
       gAiTtsAbort = null;
       try {
@@ -4007,70 +3995,6 @@
       try {
         if ("speechSynthesis" in window) window.speechSynthesis.cancel();
       } catch (_) {}
-    }
-
-    function splitSpeechChunks(text) {
-      const s = String(text || "").trim();
-      if (!s) return [];
-      const sentences = s.match(/[^.!?]+[.!?]+(?:\s+|$)|[^.!?]+$/g) || [s];
-      const chunks = [];
-      let cur = "";
-      for (const part of sentences) {
-        const p = part.trim();
-        if (!p) continue;
-        const limit = chunks.length === 0 ? 180 : 480;
-        if (!cur) {
-          cur = p;
-        } else if ((cur.length + 1 + p.length) <= limit) {
-          cur += " " + p;
-        } else {
-          chunks.push(cur);
-          cur = p;
-        }
-      }
-      if (cur) chunks.push(cur);
-      return chunks.length ? chunks : [s];
-    }
-
-    async function fetchLocalTtsChunk(chunkText, signal) {
-      const res = await fetch("/api/ai/tts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: chunkText, voice: "Charon" }),
-        signal
-      });
-      const ctype = (res.headers.get("content-type") || "").toLowerCase();
-      if (res.ok && ctype.includes("audio/")) {
-        return { buf: await res.arrayBuffer() };
-      }
-      try {
-        const j = await res.json();
-        return { error: (j && j.error) || "Eroare TTS." };
-      } catch (_) {
-        return { error: "Eroare TTS." };
-      }
-    }
-
-    function playLocalTtsChunk(payload) {
-      return new Promise((resolve) => {
-        if (window.AndroidVoice && typeof window.AndroidVoice.playWavBase64 === "function") {
-          gAndroidAudioDoneResolve = resolve;
-          window.AndroidVoice.playWavBase64(arrayBufferToBase64(payload.buf));
-          return;
-        }
-        const url = URL.createObjectURL(new Blob([payload.buf], { type: "audio/wav" }));
-        gAiAudioUrl = url;
-        const audio = new Audio(url);
-        gAiAudioEl = audio;
-        const done = () => {
-          if (gAiAudioEl === audio) gAiAudioEl = null;
-          if (gAiAudioUrl === url) { URL.revokeObjectURL(url); gAiAudioUrl = null; }
-          resolve();
-        };
-        audio.onended = done;
-        audio.onerror = done;
-        audio.play().catch(done);
-      });
     }
 
     function speakFallbackLocal(clean) {
@@ -4098,34 +4022,44 @@
       const clean = cleanTextForSpeech(txt);
       if (!clean) return;
       stopArgusSpeech();
-      const myGen = gAiSpeakGen;
       const st = document.getElementById("aiVoiceStatus");
-      const chunks = splitSpeechChunks(clean);
       try {
         gAiTtsAbort = new AbortController();
-        let nextPromise = fetchLocalTtsChunk(chunks[0], gAiTtsAbort.signal);
-        for (let i = 0; i < chunks.length; i++) {
-          const payload = await nextPromise;
-          if (myGen !== gAiSpeakGen || !gAiVoiceEnabled) return;
-          if (!payload || !payload.buf) {
-            if (i === 0) {
-              if (payload && payload.error && st) st.textContent = "TTS fallback: " + payload.error;
-              speakFallbackLocal(clean);
-            }
+        const res = await fetch("/api/ai/tts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: clean, voice: "Charon" }),
+          signal: gAiTtsAbort.signal
+        });
+        gAiTtsAbort = null;
+        if (!gAiVoiceEnabled) return;
+        const ctype = (res.headers.get("content-type") || "").toLowerCase();
+        if (res.ok && ctype.includes("audio/")) {
+          const buf = await res.arrayBuffer();
+          if (st) st.textContent = "";
+          if (window.AndroidVoice && typeof window.AndroidVoice.playWavBase64 === "function") {
+            window.AndroidVoice.playWavBase64(arrayBufferToBase64(buf));
             return;
           }
-          if (i + 1 < chunks.length) {
-            nextPromise = fetchLocalTtsChunk(chunks[i + 1], gAiTtsAbort.signal);
-          }
-          if (st) st.textContent = "";
-          await playLocalTtsChunk(payload);
-          if (myGen !== gAiSpeakGen || !gAiVoiceEnabled) return;
+          const url = URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
+          gAiAudioUrl = url;
+          const audio = new Audio(url);
+          gAiAudioEl = audio;
+          audio.onended = () => {
+            if (gAiAudioEl === audio) gAiAudioEl = null;
+            if (gAiAudioUrl === url) { URL.revokeObjectURL(url); gAiAudioUrl = null; }
+          };
+          await audio.play();
+          return;
+        } else {
+          try {
+            const j = await res.json();
+            if (j && j.error && st) st.textContent = "TTS fallback: " + j.error;
+          } catch (_) {}
         }
-        gAiTtsAbort = null;
-        return;
       } catch (err) {
         gAiTtsAbort = null;
-        if (myGen !== gAiSpeakGen || (err && err.name === "AbortError")) return;
+        if (err && err.name === "AbortError") return;
       }
       speakFallbackLocal(clean);
     }
