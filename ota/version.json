@@ -1,5 +1,5 @@
 {
-  "version": "v1.1.3",
+  "version": "v1.1.4",
   "url": "https://raw.githubusercontent.com/petruleonard/deye-smart-energy/main/build/deye_esp32_s3_bridge.bin",
-  "notes": "v1.1.3: Calcul consum mediu orar priza Tuya exclusiv pe timpul activ (>5W), eliminand pauzele de consum."
+  "notes": "v1.1.4: Eliminat campul Medie (W) de pe priza smart Tuya (raman consumul instant W si energia zilnica kWh)."
 }

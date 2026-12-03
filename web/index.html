@@ -2385,7 +2385,6 @@
             <div>
               <div style="display:flex; align-items:baseline; gap:10px; flex-wrap:wrap;">
                 <span style="font-size:26px; font-weight:800; color:#f8fafc; line-height:1;" id="plugWatts">-- W</span>
-                <span style="font-size:13px; font-weight:800; color:#fbbf24;" id="plugAvgWatts">Medie: -- W</span>
               </div>
               <div style="font-size:11.5px; color:#94a3b8; margin-top:4px;" id="plugMetrics">-- V &#8226; -- mA</div>
             </div>
@@ -5158,8 +5157,6 @@
     function applyPlugUiFromState() {
       const st = gTuyaDevState.plug.state || {}, pwr = !!st.power;
       document.getElementById("plugWatts").textContent = (st.watts !== undefined && st.watts !== null ? Number(st.watts).toFixed(1) : "--") + " W";
-      const avgEl = document.getElementById("plugAvgWatts");
-      if (avgEl) avgEl.textContent = "Medie: " + (st.avg_watts !== undefined && st.avg_watts !== null ? Math.round(st.avg_watts) : "--") + " W";
       const kwhTxt = (st.kwh_today !== undefined && st.kwh_today !== null) ? (" \u2022 Azi: " + Number(st.kwh_today).toFixed(2) + " kWh") : "";
       document.getElementById("plugMetrics").textContent = (st.voltage !== undefined ? Number(st.voltage).toFixed(1) : "--") + " V \u2022 " + (st.current_ma ?? "--") + " mA" + kwhTxt;
       const pBtn = document.getElementById("plugPowerBtn"); pBtn.textContent = pwr ? "ON" : "OFF"; pBtn.style.background = pwr ? "#9333ea" : "#1e293b"; pBtn.style.borderColor = pwr ? "#c084fc" : "#475569"; pBtn.style.color = pwr ? "#ffffff" : "#94a3b8";
