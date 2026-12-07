@@ -21,6 +21,7 @@ char *tuya_dev_status_json(tuya_dev_kind_t kind);
 char *tuya_dev_discover_json(tuya_dev_kind_t kind, const char *req_body);
 char *tuya_dev_config_json(tuya_dev_kind_t kind, const char *req_body);
 char *tuya_dev_control_json(tuya_dev_kind_t kind, const char *req_body);
+bool tuya_dev_find_id_by_name(tuya_dev_kind_t kind, const char *name_or_hint, char *out_id, size_t out_sz);
 
 #ifdef __cplusplus
 }

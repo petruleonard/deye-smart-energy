@@ -93,7 +93,7 @@ echo.
 echo Scriu bootloader, partition table, ota_data si firmware (ota_0 + ota_1 backup rollback) pe %COM_PORT%...
 echo.
 
-"!PYTHON_EXE!" -m esptool --chip esp32s3 -p %COM_PORT% -b 460800 --before default-reset --after hard-reset write-flash --flash-mode dio --flash-size 16MB --flash-freq 80m 0x0 "build\bootloader\bootloader.bin" 0x8000 "build\partition_table\partition-table.bin" 0xf000 "build\ota_data_initial.bin" 0x20000 "!FW_BIN!" 0x320000 "!FW_BIN!"
+"!PYTHON_EXE!" -m esptool --chip esp32s3 -p %COM_PORT% -b 1500000 --before default-reset --after hard-reset write-flash --flash-mode dio --flash-size 16MB --flash-freq 80m 0x0 "build\bootloader\bootloader.bin" 0x8000 "build\partition_table\partition-table.bin" 0xf000 "build\ota_data_initial.bin" 0x20000 "!FW_BIN!" 0x320000 "!FW_BIN!"
 
 if errorlevel 1 (
     echo.

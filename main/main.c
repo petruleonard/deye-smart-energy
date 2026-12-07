@@ -20,6 +20,7 @@
 #include "sys_metrics.h"
 #include "telegram_notify.h"
 #include "wifi_manager.h"
+#include "ble_prov.h"
 
 static const char *TAG = "main";
 
@@ -54,8 +55,9 @@ static void boot_button_task(void *arg)
         if (gpio_get_level(BOOT_BTN_GPIO) == 0) {
             held_ms += 100;
             if (held_ms >= 3000) {
-                ESP_LOGW(TAG, "Buton BOOT tinut 3s -> deschid portalul Wi-Fi Setup!");
+                ESP_LOGW(TAG, "Buton BOOT tinut 3s -> deschid portalul Wi-Fi Setup + BLE!");
                 wifi_manager_start_ap_portal();
+                ble_prov_start();
                 held_ms = 0;
                 vTaskDelay(pdMS_TO_TICKS(3000));
             }
@@ -86,8 +88,9 @@ void app_main(void)
     history_store_init();
 
     if (!g_settings.is_configured || g_settings.wifi_ssid[0] == '\0') {
-        ESP_LOGW(TAG, "Neconfigurat -> pornesc automat portalul Wi-Fi Setup!");
+        ESP_LOGW(TAG, "Neconfigurat -> pornesc automat portalul Wi-Fi Setup + BLE!");
         wifi_manager_start_ap_portal();
+        ble_prov_start();
     }
 
     start_mdns_service();

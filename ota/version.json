@@ -1,5 +1,5 @@
 {
-  "version": "v1.1.4",
+  "version": "v1.1.5",
   "url": "https://raw.githubusercontent.com/petruleonard/deye-smart-energy/main/build/deye_esp32_s3_bridge.bin",
-  "notes": "v1.1.4: Eliminat campul Medie (W) de pe priza smart Tuya (raman consumul instant W si energia zilnica kWh)."
+  "notes": "v1.1.5: Inregistrare Wi-Fi prin Bluetooth LE (Deye-BLE), control dispozitive smart si automatizari prin prompt/voce cu Argus AI, fereastra chat AI dublata pe verticala, exceptie PIN pentru APK pe LAN."
 }

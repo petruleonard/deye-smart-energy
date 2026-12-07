@@ -43,6 +43,10 @@ typedef struct {
     char last_triggered_at[20];
     int64_t last_triggered_ts;
     int64_t cond_since_ts;
+    bool has_action;
+    char action_target_type[12];
+    char action_target_name[48];
+    char action_cmd_json[192];
 } ai_rule_t;
 
 static ai_rule_t s_rules[MAX_AI_RULES];
@@ -85,6 +89,15 @@ static void save_rules_locked(void)
         cJSON_AddStringToObject(o, "created_at", r->created_at);
         cJSON_AddStringToObject(o, "last_triggered_at", r->last_triggered_at);
         cJSON_AddNumberToObject(o, "last_triggered_ts", (double)r->last_triggered_ts);
+        if (r->has_action && r->action_target_type[0]) {
+            cJSON *act = cJSON_CreateObject();
+            cJSON_AddStringToObject(act, "type", "device_control");
+            cJSON_AddStringToObject(act, "target_type", r->action_target_type);
+            cJSON_AddStringToObject(act, "target_name", r->action_target_name);
+            cJSON *cmd_obj = r->action_cmd_json[0] ? cJSON_Parse(r->action_cmd_json) : NULL;
+            if (cmd_obj) cJSON_AddItemToObject(act, "command", cmd_obj);
+            cJSON_AddItemToObject(o, "action", act);
+        }
         cJSON_AddItemToArray(arr, o);
     }
     char *js = cJSON_PrintUnformatted(arr);
@@ -148,6 +161,23 @@ static void load_rules_locked(void)
         if ((v = cJSON_GetObjectItem(item, "created_at")) && cJSON_IsString(v)) snprintf(r->created_at, sizeof(r->created_at), "%s", v->valuestring);
         if ((v = cJSON_GetObjectItem(item, "last_triggered_at")) && cJSON_IsString(v)) snprintf(r->last_triggered_at, sizeof(r->last_triggered_at), "%s", v->valuestring);
         if ((v = cJSON_GetObjectItem(item, "last_triggered_ts")) && cJSON_IsNumber(v)) r->last_triggered_ts = (int64_t)v->valuedouble;
+        cJSON *act = cJSON_GetObjectItem(item, "action");
+        if (cJSON_IsObject(act)) {
+            const char *at = cJSON_GetStringValue(cJSON_GetObjectItem(act, "type"));
+            const char *tt = cJSON_GetStringValue(cJSON_GetObjectItem(act, "target_type"));
+            const char *tn = cJSON_GetStringValue(cJSON_GetObjectItem(act, "target_name"));
+            cJSON *cmd = cJSON_GetObjectItem(act, "command");
+            if ((!at || strcmp(at, "device_control") == 0) && tt && tt[0] && cJSON_IsObject(cmd)) {
+                r->has_action = true;
+                snprintf(r->action_target_type, sizeof(r->action_target_type), "%s", tt);
+                if (tn) snprintf(r->action_target_name, sizeof(r->action_target_name), "%s", tn);
+                char *cjs = cJSON_PrintUnformatted(cmd);
+                if (cjs) {
+                    snprintf(r->action_cmd_json, sizeof(r->action_cmd_json), "%s", cjs);
+                    free(cjs);
+                }
+            }
+        }
         s_rule_count++;
     }
     cJSON_Delete(arr);
@@ -179,6 +209,15 @@ void ai_rules_get_json(char *out_json, size_t out_sz)
             cJSON_AddNumberToObject(o, "cooldown_min", r->cooldown_min);
             cJSON_AddStringToObject(o, "created_at", r->created_at);
             cJSON_AddStringToObject(o, "last_triggered_at", r->last_triggered_at);
+            if (r->has_action && r->action_target_type[0]) {
+                cJSON *act = cJSON_CreateObject();
+                cJSON_AddStringToObject(act, "type", "device_control");
+                cJSON_AddStringToObject(act, "target_type", r->action_target_type);
+                cJSON_AddStringToObject(act, "target_name", r->action_target_name);
+                cJSON *cmd_obj = r->action_cmd_json[0] ? cJSON_Parse(r->action_cmd_json) : NULL;
+                if (cmd_obj) cJSON_AddItemToObject(act, "command", cmd_obj);
+                cJSON_AddItemToObject(o, "action", act);
+            }
             cJSON_AddItemToArray(arr, o);
         }
         xSemaphoreGive(s_rules_mutex);
@@ -249,6 +288,26 @@ bool ai_rules_add_from_json(const cJSON *rule_obj, int *out_index)
     v = cJSON_GetObjectItem(rule_obj, "cooldown_min");
     r->cooldown_min = (cJSON_IsNumber(v) && v->valueint >= 1) ? v->valueint : 30;
 
+    cJSON *act = cJSON_GetObjectItem(rule_obj, "action");
+    if (cJSON_IsObject(act)) {
+        const char *at = cJSON_GetStringValue(cJSON_GetObjectItem(act, "type"));
+        const char *tt = cJSON_GetStringValue(cJSON_GetObjectItem(act, "target_type"));
+        const char *tn = cJSON_GetStringValue(cJSON_GetObjectItem(act, "target_name"));
+        cJSON *cmd = cJSON_GetObjectItem(act, "command");
+        if ((!at || strcmp(at, "device_control") == 0) && tt &&
+            (strcmp(tt, "ac") == 0 || strcmp(tt, "plug") == 0 || strcmp(tt, "dehum") == 0) &&
+            cJSON_IsObject(cmd)) {
+            r->has_action = true;
+            snprintf(r->action_target_type, sizeof(r->action_target_type), "%s", tt);
+            if (tn) snprintf(r->action_target_name, sizeof(r->action_target_name), "%s", tn);
+            char *cjs = cJSON_PrintUnformatted(cmd);
+            if (cjs) {
+                snprintf(r->action_cmd_json, sizeof(r->action_cmd_json), "%s", cjs);
+                free(cjs);
+            }
+        }
+    }
+
     format_now_str(r->created_at, sizeof(r->created_at));
     s_rule_count++;
     if (out_index) *out_index = s_rule_count;
@@ -314,12 +373,14 @@ void ai_rules_format_context(char *out, size_t out_sz)
         const ai_rule_t *r = &s_rules[i];
         const char *iv = (r->start_hhmm[0] && r->end_hhmm[0]) ? r->start_hhmm : "Non-stop";
         pos += (size_t)snprintf(out + pos, out_sz - pos,
-                                "#%d [%s] %s (%s %s %s %.1f, interval %s%s%s, ultima alerta: %s)\n",
+                                "#%d [%s] %s (%s %s %s %.1f, interval %s%s%s%s%s, ultima alerta: %s)\n",
                                 i + 1, r->enabled ? "ON" : "OFF", r->text,
                                 r->target_name[0] ? r->target_name : r->source,
                                 r->metric, r->op, r->threshold,
                                 iv, (r->start_hhmm[0] && r->end_hhmm[0]) ? "-" : "",
                                 (r->start_hhmm[0] && r->end_hhmm[0]) ? r->end_hhmm : "",
+                                r->has_action ? ", actiune=" : "",
+                                r->has_action ? r->action_target_type : "",
                                 r->last_triggered_at[0] ? r->last_triggered_at : "niciodata");
     }
     xSemaphoreGive(s_rules_mutex);
@@ -371,14 +432,108 @@ static void on_toggle_rule_cb(const cJSON *j, bool *changed)
     if (cJSON_IsNumber(ix) && ai_rules_toggle(ix->valueint, st) && changed) *changed = true;
 }
 
+static bool ai_exec_device_action(const char *target_type, const char *target_name,
+                                  const cJSON *cmd_obj, char *err_buf, size_t err_sz)
+{
+    if (err_buf && err_sz > 0) err_buf[0] = '\0';
+    if (!target_type || !target_type[0] || !cJSON_IsObject(cmd_obj)) {
+        if (err_buf && err_sz > 0) snprintf(err_buf, err_sz, "Comanda invalida.");
+        return false;
+    }
+
+    if (strcmp(target_type, "ac") == 0) {
+        ac_cmd_t cmd;
+        memset(&cmd, 0, sizeof(cmd));
+        cJSON *p = cJSON_GetObjectItem(cmd_obj, "power");
+        if (cJSON_IsBool(p)) {
+            cmd.has_power = true;
+            cmd.power = cJSON_IsTrue(p);
+        }
+        cJSON *tt = cJSON_GetObjectItem(cmd_obj, "target_temp");
+        if (cJSON_IsNumber(tt)) {
+            cmd.has_target_temp = true;
+            cmd.target_temp = tt->valueint;
+        }
+        cJSON *md = cJSON_GetObjectItem(cmd_obj, "mode");
+        if (cJSON_IsString(md) && md->valuestring[0]) {
+            cmd.has_mode = true;
+            snprintf(cmd.mode, sizeof(cmd.mode), "%s", md->valuestring);
+        }
+        cJSON *fs = cJSON_GetObjectItem(cmd_obj, "fan_speed");
+        if (cJSON_IsNumber(fs)) {
+            cmd.has_fan_speed = true;
+            cmd.fan_speed = fs->valueint;
+        }
+        ac_state_t st;
+        memset(&st, 0, sizeof(st));
+        return ac_control_send_cmd(&cmd, &st, err_buf, err_sz);
+    }
+
+    if (strcmp(target_type, "plug") == 0 || strcmp(target_type, "dehum") == 0) {
+        tuya_dev_kind_t kind = (strcmp(target_type, "dehum") == 0) ? TUYA_KIND_DEHUM : TUYA_KIND_PLUG;
+        char did[48] = {0};
+        if (!tuya_dev_find_id_by_name(kind, target_name, did, sizeof(did))) {
+            if (err_buf && err_sz > 0) snprintf(err_buf, err_sz, "Dispozitiv %s negasit.", target_type);
+            return false;
+        }
+        cJSON *req = cJSON_Duplicate(cmd_obj, true);
+        if (!req) {
+            if (err_buf && err_sz > 0) snprintf(err_buf, err_sz, "Memorie insuficienta.");
+            return false;
+        }
+        cJSON_DeleteItemFromObject(req, "device_id");
+        cJSON_AddStringToObject(req, "device_id", did);
+        char *req_str = cJSON_PrintUnformatted(req);
+        cJSON_Delete(req);
+        if (!req_str) return false;
+        char *res_str = tuya_dev_control_json(kind, req_str);
+        free(req_str);
+        if (!res_str) return false;
+        cJSON *res_j = cJSON_Parse(res_str);
+        free(res_str);
+        bool ok = false;
+        if (res_j) {
+            ok = cJSON_IsTrue(cJSON_GetObjectItem(res_j, "ok"));
+            if (!ok && err_buf && err_sz > 0) {
+                const char *e = cJSON_GetStringValue(cJSON_GetObjectItem(res_j, "error"));
+                snprintf(err_buf, err_sz, "%s", e ? e : "Eroare control dispozitiv.");
+            }
+            cJSON_Delete(res_j);
+        }
+        return ok;
+    }
+
+    if (err_buf && err_sz > 0) snprintf(err_buf, err_sz, "Tip dispozitiv necunoscut.");
+    return false;
+}
+
+static char s_exec_err_msg[128] = {0};
+
+static void on_exec_device_cb(const cJSON *j, bool *changed)
+{
+    (void)changed;
+    const char *tt = cJSON_GetStringValue(cJSON_GetObjectItem(j, "target_type"));
+    const char *tn = cJSON_GetStringValue(cJSON_GetObjectItem(j, "target_name"));
+    cJSON *cmd = cJSON_GetObjectItem(j, "command");
+    char err[128] = {0};
+    if (!ai_exec_device_action(tt, tn, cmd, err, sizeof(err))) {
+        snprintf(s_exec_err_msg, sizeof(s_exec_err_msg), "%s", err[0] ? err : "Eroare executie comanda.");
+        ESP_LOGW(TAG, "EXEC_DEVICE failed (%s/%s): %s", tt ? tt : "", tn ? tn : "", s_exec_err_msg);
+    } else {
+        ESP_LOGI(TAG, "EXEC_DEVICE ok (%s/%s)", tt ? tt : "", tn ? tn : "");
+    }
+}
+
 void ai_rules_process_ai_tags(char *reply, bool *out_changed)
 {
     if (out_changed) *out_changed = false;
     if (!reply) return;
+    s_exec_err_msg[0] = '\0';
 
     strip_tag_block(reply, "[ADD_RULE]", "[/ADD_RULE]", on_add_rule_cb, out_changed);
     strip_tag_block(reply, "[DEL_RULE]", "[/DEL_RULE]", on_del_rule_cb, out_changed);
     strip_tag_block(reply, "[TOGGLE_RULE]", "[/TOGGLE_RULE]", on_toggle_rule_cb, out_changed);
+    strip_tag_block(reply, "[EXEC_DEVICE]", "[/EXEC_DEVICE]", on_exec_device_cb, out_changed);
     if (strstr(reply, "[CLEAR_RULES]")) {
         if (ai_rules_clear_all() && out_changed) *out_changed = true;
         strip_tag_block(reply, "[CLEAR_RULES]", NULL, NULL, NULL);
@@ -387,6 +542,9 @@ void ai_rules_process_ai_tags(char *reply, bool *out_changed)
     size_t len = strlen(reply);
     while (len > 0 && (reply[len - 1] == '\n' || reply[len - 1] == '\r' || reply[len - 1] == ' ')) {
         reply[--len] = '\0';
+    }
+    if (s_exec_err_msg[0] && len < 2800) {
+        snprintf(reply + len, 3072 - len, "\n\n\xE2\x9A\xA0\xEF\xB8\x8F Eroare comand\xC4\x83 dispozitiv: %s", s_exec_err_msg);
     }
 }
 
@@ -476,6 +634,11 @@ static bool read_tuya_dev_metric(tuya_dev_kind_t kind, const char *target_name, 
 
 static bool read_rule_metric(const ai_rule_t *r, double *out_val, char *out_label, size_t label_sz)
 {
+    if (strcmp(r->metric, "always") == 0) {
+        snprintf(out_label, label_sz, "Program orar");
+        *out_val = 1.0;
+        return true;
+    }
     if (strcmp(r->source, "inverter") == 0) {
         deye_data_t d;
         deye_data_get(&d);
@@ -519,7 +682,8 @@ static void ai_rules_eval_task(void *arg)
     (void)arg;
     vTaskDelay(pdMS_TO_TICKS(10000));
     while (1) {
-        if (wifi_manager_is_connected() && g_settings.tg_bot_token[0] && g_settings.tg_chat_id[0]) {
+        if (wifi_manager_is_connected()) {
+            bool has_tg = (g_settings.tg_bot_token[0] != '\0' && g_settings.tg_chat_id[0] != '\0');
             time_t now_t = time(NULL);
             struct tm tmi;
             localtime_r(&now_t, &tmi);
@@ -535,6 +699,7 @@ static void ai_rules_eval_task(void *arg)
 
             for (int i = 0; i < count; i++) {
                 ai_rule_t *r = &snap[i];
+                if (!r->has_action && !has_tg) continue;
                 if (!r->enabled || !rule_in_window(r->start_hhmm, r->end_hhmm, &tmi)) {
                     if (xSemaphoreTake(s_rules_mutex, pdMS_TO_TICKS(200)) == pdTRUE) {
                         if (i < s_rule_count && strcmp(s_rules[i].id, r->id) == 0) s_rules[i].cond_since_ts = 0;
@@ -570,13 +735,33 @@ static void ai_rules_eval_task(void *arg)
                     if ((now_s - since) < (int64_t)r->min_minutes * 60) continue;
                 }
 
-                char msg[512];
-                snprintf(msg, sizeof(msg),
-                         "\xF0\x9F\x91\x81\xEF\xB8\x8F Argus AI — Regula #%d\n%s\n"
-                         "Dispozitiv: %s\nValoare: %.2f (%s %s %.1f)\nOra: %02d:%02d:%02d",
-                         i + 1, r->text, label, val, r->metric, r->op, r->threshold,
-                         tmi.tm_hour, tmi.tm_min, tmi.tm_sec);
-                if (telegram_notify_send(msg) == ESP_OK) {
+                bool triggered_ok = false;
+                char act_status[160] = {0};
+                if (r->has_action) {
+                    cJSON *cmd_obj = r->action_cmd_json[0] ? cJSON_Parse(r->action_cmd_json) : NULL;
+                    char act_err[128] = {0};
+                    bool act_ok = ai_exec_device_action(r->action_target_type, r->action_target_name, cmd_obj, act_err, sizeof(act_err));
+                    if (cmd_obj) cJSON_Delete(cmd_obj);
+                    triggered_ok = act_ok;
+                    snprintf(act_status, sizeof(act_status),
+                             act_ok ? "\nAc\xC8\x9Biune executat\xC4\x83: %s (%s)" : "\nEroare ac\xC8\x9Biune (%s): %s",
+                             r->action_target_type,
+                             act_ok ? (r->action_target_name[0] ? r->action_target_name : "OK") : act_err);
+                }
+
+                if (has_tg) {
+                    char msg[640];
+                    snprintf(msg, sizeof(msg),
+                             "\xF0\x9F\x91\x81\xEF\xB8\x8F Argus AI — Regula #%d\n%s\n"
+                             "Dispozitiv: %s\nValoare: %.2f (%s %s %.1f)\nOra: %02d:%02d:%02d%s",
+                             i + 1, r->text, label, val, r->metric, r->op, r->threshold,
+                             tmi.tm_hour, tmi.tm_min, tmi.tm_sec, act_status);
+                    if (telegram_notify_send(msg) == ESP_OK && !r->has_action) {
+                        triggered_ok = true;
+                    }
+                }
+
+                if (triggered_ok) {
                     if (xSemaphoreTake(s_rules_mutex, pdMS_TO_TICKS(300)) == pdTRUE) {
                         if (i < s_rule_count && strcmp(s_rules[i].id, r->id) == 0) {
                             s_rules[i].cond_since_ts = 0;

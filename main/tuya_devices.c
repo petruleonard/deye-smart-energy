@@ -1567,6 +1567,49 @@ char *tuya_dev_control_json(tuya_dev_kind_t kind, const char *req_body) {
     return out;
 }
 
+bool tuya_dev_find_id_by_name(tuya_dev_kind_t kind, const char *name_or_hint, char *out_id, size_t out_sz) {
+    if (!out_id || out_sz == 0) return false;
+    out_id[0] = '\0';
+    td_init_once();
+    xSemaphoreTake(s_td_mutex, portMAX_DELAY);
+    cJSON *arr = cJSON_GetObjectItem(s_store, kind_list_key(kind));
+    const char *sel = jstr(s_store, kind_sel_key(kind), "");
+    const char *found_id = NULL;
+    if (cJSON_IsArray(arr)) {
+        if (name_or_hint && name_or_hint[0]) {
+            cJSON *d = NULL;
+            cJSON_ArrayForEach(d, arr) {
+                const char *nm = jstr(d, "name", "");
+                const char *did = jstr(d, "id", "");
+                if (!did[0]) continue;
+                if (strcasecmp(nm, name_or_hint) == 0 || strcasecmp(did, name_or_hint) == 0) {
+                    found_id = did;
+                    break;
+                }
+                for (const char *p = nm; *p; p++) {
+                    if (strncasecmp(p, name_or_hint, strlen(name_or_hint)) == 0) {
+                        found_id = did;
+                        break;
+                    }
+                }
+                if (found_id) break;
+            }
+        }
+        if (!found_id && sel[0]) found_id = sel;
+        if (!found_id) {
+            cJSON *first = cJSON_GetArrayItem(arr, 0);
+            if (first) found_id = jstr(first, "id", "");
+        }
+    }
+    if (found_id && found_id[0]) {
+        snprintf(out_id, out_sz, "%s", found_id);
+        xSemaphoreGive(s_td_mutex);
+        return true;
+    }
+    xSemaphoreGive(s_td_mutex);
+    return false;
+}
+
 void tuya_devices_ai_summary(char *out, size_t out_sz) {
     if (!out || out_sz < 64) return;
     out[0] = '\0';

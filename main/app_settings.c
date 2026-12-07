@@ -94,6 +94,8 @@ esp_err_t app_settings_init(void)
 
     len = sizeof(g_settings.admin_pin);
     nvs_get_str(nvs, "admin_pin", g_settings.admin_pin, &len);
+    uint8_t pin_reset_done = 0;
+    nvs_get_u8(nvs, "pin_rst_v1", &pin_reset_done);
 
     uint8_t cfg = 0;
     nvs_get_u8(nvs, "configured", &cfg);
@@ -151,6 +153,18 @@ esp_err_t app_settings_init(void)
     }
 
     nvs_close(nvs);
+
+    if (!pin_reset_done) {
+        g_settings.admin_pin[0] = '\0';
+        nvs_handle_t nvs_rw;
+        if (nvs_open(SETTINGS_NAMESPACE, NVS_READWRITE, &nvs_rw) == ESP_OK) {
+            nvs_set_str(nvs_rw, "admin_pin", "");
+            nvs_set_u8(nvs_rw, "pin_rst_v1", 1);
+            nvs_commit(nvs_rw);
+            nvs_close(nvs_rw);
+        }
+        ESP_LOGW(TAG, "PIN resetat o singura data (dezactivat implicit; se poate seta din Setari)");
+    }
 
     ESP_LOGI(TAG, "Settings loaded: SSID='%s', Logger='%s' (%lu), URL='%s', Configured=%d",
              g_settings.wifi_ssid, g_settings.logger_ip, (unsigned long)g_settings.logger_sn,

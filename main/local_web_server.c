@@ -3,6 +3,7 @@
 #include "ai_rules.h"
 #include "app_config.h"
 #include "app_settings.h"
+#include "ble_prov.h"
 #include "cJSON.h"
 #include "deye_data.h"
 #include "deye_modbus.h"
@@ -214,8 +215,23 @@ static int get_pin_lock_remaining_sec(uint32_t ip) {
   return 0;
 }
 
+static bool is_local_apk_client(httpd_req_t *req) {
+  char cli[32] = {0};
+  if (httpd_req_get_hdr_value_str(req, "X-Deye-Client", cli, sizeof(cli)) !=
+          ESP_OK ||
+      strcmp(cli, "android-apk") != 0) {
+    return false;
+  }
+  if (httpd_req_get_hdr_value_len(req, "X-Forwarded-For") > 0 ||
+      httpd_req_get_hdr_value_len(req, "CF-Connecting-IP") > 0 ||
+      httpd_req_get_hdr_value_len(req, "X-Real-IP") > 0) {
+    return false;
+  }
+  return true;
+}
+
 static bool check_admin_pin_hdr(httpd_req_t *req) {
-  if (g_settings.admin_pin[0] == '\0')
+  if (g_settings.admin_pin[0] == '\0' || is_local_apk_client(req))
     return true;
   char hdr[24] = {0};
   if (httpd_req_get_hdr_value_str(req, "X-Admin-Pin", hdr, sizeof(hdr)) ==
@@ -442,7 +458,8 @@ static esp_err_t telemetry_get_handler(httpd_req_t *req) {
   json_escape(d.status_str, esc_status, sizeof(esc_status));
 
   int lock_sec = get_pin_lock_remaining_sec(get_client_ip_u32(req));
-  bool pin_req = (g_settings.admin_pin[0] != '\0');
+  bool pin_req =
+      (g_settings.admin_pin[0] != '\0') && !is_local_apk_client(req);
 
   snprintf(
       buf, 2560,
@@ -557,7 +574,7 @@ static esp_err_t history_get_handler(httpd_req_t *req) {
 
 static esp_err_t pin_verify_post_handler(httpd_req_t *req) {
   httpd_resp_set_type(req, "application/json");
-  if (g_settings.admin_pin[0] == '\0') {
+  if (g_settings.admin_pin[0] == '\0' || is_local_apk_client(req)) {
     httpd_resp_send(req, "{\"ok\":true}", HTTPD_RESP_USE_STRLEN);
     return ESP_OK;
   }
@@ -2280,7 +2297,7 @@ static bool argus_ask_internal(const char *question, const char *bat_info,
   if (out_rules_changed)
     *out_rules_changed = false;
   char *ctx = ai_alloc_buf(5600);
-  char *prompt = ai_alloc_buf(8192);
+  char *prompt = ai_alloc_buf(9216);
   if (!ctx || !prompt) {
     free(ctx);
     free(prompt);
@@ -2290,44 +2307,45 @@ static bool argus_ask_internal(const char *question, const char *bat_info,
 
   build_inverter_ai_context(bat_info, ctx, 5600);
   snprintf(
-      prompt, 8192,
+      prompt, 9216,
       "Ești Argus, asistentul AI Solar al aplicației Deye Smart Energy "
-      "(funcție strict READ-ONLY pentru invertor: NU modifici setări în "
-      "invertor). "
-      "Răspunde direct la întrebare în limba română corectă, obligatoriu cu "
-      "diacritice (ă, â, î, ș, ț), clar, pe înțelesul oricui și concis (fără "
-      "simboluri markdown ** sau `). "
-      "IMPORTANT: NU te saluta și NU te prezenta din nou (nu începe cu 'Salut! "
-      "Sunt Argus...') decât dacă utilizatorul doar te salută. "
-      "Dacă utilizatorul îți cere explicit să trimiți informarea/răspunsul pe "
-      "Telegram, adaugă exact la sfârșitul răspunsului tag-ul [SEND_TELEGRAM]. "
-      "REGULI & ALERTE AUTOMATE PE TELEGRAM:\n"
-      "- Dacă proprietarul îți cere să monitorizezi un parametru sau să "
-      "trimiți o alertă/notificare pe Telegram "
-      "(ex: 'Daca priza Bucatarie trece de 10W intre 19:00 si 06:00, "
-      "anunta-ma' sau 'Alerta daca bateria scade sub 20%%'), "
-      "CONFIRMĂ scurt în română că ai adăugat regula și include OBLIGATORIU la "
-      "final exact un bloc JSON pe o linie:\n"
+      "(READ-ONLY pentru invertor: NU modifici setări în invertor, dar POȚI "
+      "controla dispozitivele smart înregistrate: ac, plug, dehum). "
+      "Răspunde direct în limba română corectă cu diacritice, clar și concis "
+      "(fără markdown ** sau `). NU te saluta decât la salut. "
+      "Dacă cere trimiterea răspunsului pe Telegram, adaugă [SEND_TELEGRAM].\n"
+      "COMENZI IMEDIATE & AUTOMATIZĂRI DISPOZITIVE / ALERTE:\n"
+      "- Pentru comandă IMEDIATĂ pe un dispozitiv smart (ex: 'Pornește AC TCL "
+      "pe căldură la 22 grade', 'Oprește priza Bucătărie', 'Pornește "
+      "dezumidificatorul la 50%%'), confirmă scurt și include la final:\n"
+      "[EXEC_DEVICE]{\"target_type\":\"ac|plug|dehum\",\"target_name\":\"Nume "
+      "dispozitiv\",\"command\":{\"power\":true,\"mode\":\"heat|cool|auto|dry|"
+      "fan\",\"target_temp\":22,\"target_humidity\":50}}[/EXEC_DEVICE]\n"
+      "(Pentru plug trimite doar {\"power\":true|false}; pentru dehum "
+      "power/target_humidity/fan_speed/mode; pentru ac "
+      "power/mode/target_temp/fan_speed 0..7.)\n"
+      "- Pentru alertă pe Telegram SAU automatizare cu acțiune pe dispozitiv "
+      "(ex: 'Când bateria trece de 70%% pornește AC la 23 grade' sau 'Oprește "
+      "priza Bucătărie dacă depășește 2500W'), confirmă scurt și include:\n"
       "[ADD_RULE]{\"text\":\"Descriere "
-      "scurta\",\"source\":\"plug|sensor|dehum|ac|inverter\",\"target_name\":"
-      "\"Nume dispozitiv sau "
+      "scurta\",\"source\":\"inverter|plug|sensor|dehum|ac\",\"target_name\":"
+      "\"Nume sursa sau "
       "gol\",\"metric\":\"watts|avg_watts|voltage|current_ma|kwh_today|temp|"
       "humidity|current_humidity|battery_soc|pv_power_w|load_power_w|grid_"
-      "power_w|grid_volts|inverter_temp_c|power\",\"op\":\">|>=|<|<=|==|!=\","
-      "\"threshold\":10,\"start_hhmm\":\"19:00\",\"end_hhmm\":\"06:00\",\"min_"
-      "minutes\":0,\"cooldown_min\":30}[/ADD_RULE]\n"
-      "- Dacă cere 'dacă are tensiune' pe o priză, folosește metric 'voltage', "
-      "op '>', threshold 50. Dacă nu e menționat interval orar, lasă "
-      "start_hhmm și end_hhmm goale \"\".\n"
-      "- Pentru stări pornit/oprit la metric 'power', folosește threshold 1 "
-      "(pornit) sau 0 (oprit) și op '=='.\n"
-      "- Dacă cere să șteargă o regulă (ex: 'șterge regula 1', 'elimină regula "
-      "doi'), confirmă scurt și include la final "
-      "[DEL_RULE]{\"index\":1}[/DEL_RULE].\n"
-      "- Dacă cere să oprească/pornească o regulă (ex: 'oprește regula 1', "
-      "'activează regula 2'), include "
-      "[TOGGLE_RULE]{\"index\":1,\"enabled\":false}[/TOGGLE_RULE].\n"
-      "- Dacă cere să șteargă toate regulile, include [CLEAR_RULES].\n"
+      "power_w|grid_volts|inverter_temp_c|power|always\",\"op\":\">|>=|<|<=|=="
+      "|!=\",\"threshold\":70,\"start_hhmm\":\"\",\"end_hhmm\":\"\",\"min_"
+      "minutes\":0,\"cooldown_min\":15,\"action\":{\"type\":\"device_control\","
+      "\"target_type\":\"ac|plug|dehum\",\"target_name\":\"Nume\",\"command\":"
+      "{\"power\":true}}}[/ADD_RULE]\n"
+      "(Dacă e doar alertă pe Telegram fără comandă, omite câmpul action. "
+      "Pentru program strict orar fără altă condiție, folosește "
+      "source='inverter', metric='always', op='==', threshold=1. Pentru "
+      "stări pornit/oprit la metric 'power', threshold=1/0 și op='=='.)\n"
+      "- Ștergere regulă: [DEL_RULE]{\"index\":1}[/DEL_RULE]. "
+      "Activare/dezactivare: "
+      "[TOGGLE_RULE]{\"index\":1,\"enabled\":false}[/TOGGLE_RULE]. "
+      "Ștergere toate: [CLEAR_RULES].\n"
+      "- NU emite taguri [EXEC_DEVICE] sau [ADD_RULE] la întrebări obișnuite.\n"
       "Folosește strict datele reale de mai jos:\n\n"
       "%s\n"
       "ÎNTREBARE UTILIZATOR: %s",
@@ -2409,10 +2427,10 @@ static esp_err_t ai_tts_key_get_handler(httpd_req_t *req) {
 
 static esp_err_t ai_tts_post_handler(httpd_req_t *req) {
   httpd_resp_set_type(req, "application/json");
-  httpd_resp_send(
-      req,
-      "{\"ok\":false,\"error\":\"Foloseste APK-ul Android pentru vocea Gemini.\"}",
-      HTTPD_RESP_USE_STRLEN);
+  httpd_resp_send(req,
+                  "{\"ok\":false,\"error\":\"Foloseste APK-ul Android pentru "
+                  "vocea Gemini.\"}",
+                  HTTPD_RESP_USE_STRLEN);
   return ESP_OK;
 }
 
@@ -3280,9 +3298,23 @@ static esp_err_t icon_512_get_handler(httpd_req_t *req) {
                          (ssize_t)(icon_512_png_end - icon_512_png_start));
 }
 
+static esp_err_t ble_start_post_handler(httpd_req_t *req) {
+  esp_err_t err = ble_prov_start();
+  char buf[96];
+  snprintf(buf, sizeof(buf), "{\"ok\":%s,\"active\":%s,\"name\":\"Deye-BLE\"}",
+           (err == ESP_OK) ? "true" : "false",
+           ble_prov_is_active() ? "true" : "false");
+  httpd_resp_set_type(req, "application/json");
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+  if (err != ESP_OK) {
+    httpd_resp_set_status(req, "500 Internal Server Error");
+  }
+  return httpd_resp_send(req, buf, HTTPD_RESP_USE_STRLEN);
+}
+
 esp_err_t local_web_server_init(void) {
   httpd_config_t config = HTTPD_DEFAULT_CONFIG();
-  config.max_uri_handlers = 48;
+  config.max_uri_handlers = 64;
   config.max_open_sockets = 8;
   config.backlog_conn = 8;
   config.lru_purge_enable = true;
@@ -3424,6 +3456,9 @@ esp_err_t local_web_server_init(void) {
       {.uri = "/api/reboot",
        .method = HTTP_POST,
        .handler = reboot_post_handler},
+      {.uri = "/api/ble/start",
+       .method = HTTP_POST,
+       .handler = ble_start_post_handler},
       {.uri = "/*", .method = HTTP_GET, .handler = captive_redirect_handler},
   };
 

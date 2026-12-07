@@ -1009,8 +1009,8 @@
       flex-direction: column;
       gap: 10px;
       padding: 12px;
-      block-size: calc(100dvh - 196px);
-      min-block-size: 440px;
+      block-size: auto;
+      min-block-size: calc(100dvh - 160px);
     }
 
     .ai-quick-grid {
@@ -1056,7 +1056,8 @@
 
     .ai-chat-box {
       flex: 1;
-      min-block-size: 0;
+      min-block-size: 360px;
+      max-block-size: 62dvh;
       overflow-y: auto;
       display: flex;
       flex-direction: column;
@@ -1134,51 +1135,79 @@
 
     .ai-input-row {
       display: flex;
-      align-items: center;
+      flex-direction: column;
+      align-items: stretch;
       gap: 8px;
       flex-shrink: 0;
-      padding: 4px 6px 4px 14px;
-      border-radius: 999px;
-      border: 1px solid rgba(148, 163, 184, 0.26);
-      background: #080f1e;
-      transition: border-color 0.2s ease, box-shadow 0.2s ease;
-    }
-
-    .ai-input-row:focus-within {
-      border-color: rgba(52, 211, 153, 0.55);
-      box-shadow: 0 0 0 2px rgba(52, 211, 153, 0.14);
+      width: 100%;
     }
 
     .ai-prompt-inp {
-      flex: 1;
-      min-inline-size: 0;
-      border: none;
-      outline: none;
-      background: transparent;
+      width: 100%;
+      box-sizing: border-box;
+      min-height: 78px;
+      max-height: 200px;
+      resize: vertical;
+      border-radius: 12px;
+      border: 1px solid #334155;
+      background: #0f172a;
       color: #f8fafc;
-      font-size: 15px;
-      padding-block: 7px;
+      font-size: 16px;
+      line-height: 1.45;
+      font-family: inherit;
+      padding: 11px 12px;
+      outline: none;
+      overflow-y: auto;
+      transition: border-color 0.2s ease, box-shadow 0.2s ease;
     }
 
     .ai-prompt-inp:focus,
     .ai-prompt-inp:focus-visible {
       outline: none;
-      box-shadow: none;
+      border-color: rgba(52, 211, 153, 0.55);
+      box-shadow: 0 0 0 2px rgba(52, 211, 153, 0.14);
+    }
+
+    .ai-input-actions {
+      display: flex;
+      gap: 8px;
+      align-items: stretch;
+      width: 100%;
+    }
+
+    .ai-mic-btn {
+      flex: 1;
+      min-height: 42px;
+      border-radius: 12px;
+      border: 1px solid rgba(56, 189, 248, 0.5);
+      background: #0f172a;
+      color: #38bdf8;
+      font-size: 15.5px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
     }
 
     .ai-send-btn {
-      inline-size: 40px;
-      block-size: 36px;
-      border-radius: 999px;
+      flex: 1.3;
+      min-height: 42px;
+      padding: 0 16px;
+      border-radius: 12px;
       border: none;
       background: linear-gradient(135deg, #10b981, #34d399);
       color: #022c22;
-      display: flex;
+      font-size: 16px;
+      font-weight: 800;
+      display: inline-flex;
       align-items: center;
       justify-content: center;
+      gap: 6px;
       cursor: pointer;
-      flex-shrink: 0;
-      box-shadow: 0 0 12px rgba(52, 211, 153, 0.4);
+      white-space: nowrap;
+      box-shadow: 0 0 12px rgba(52, 211, 153, 0.35);
       transition: background 0.18s ease, box-shadow 0.18s ease, transform 0.12s ease;
     }
 
@@ -1471,9 +1500,12 @@
           <canvas class="chart-canvas" id="miniChart"></canvas>
         </div>
         <div class="chart-legend">
-          <button type="button" class="lg-btn" data-series="pv" onclick="toggleChartSeries('pv')"><span class="lg-dot" style="background:#f59e0b"></span>Solar PV</button>
-          <button type="button" class="lg-btn" data-series="load" onclick="toggleChartSeries('load')"><span class="lg-dot" style="background:#38bdf8"></span>Consum</button>
-          <button type="button" class="lg-btn" data-series="soc" onclick="toggleChartSeries('soc')"><span class="lg-dot" style="background:#34d399"></span>Baterie SoC%</button>
+          <button type="button" class="lg-btn" data-series="pv" onclick="toggleChartSeries('pv')"><span class="lg-dot"
+              style="background:#f59e0b"></span>Solar PV</button>
+          <button type="button" class="lg-btn" data-series="load" onclick="toggleChartSeries('load')"><span
+              class="lg-dot" style="background:#38bdf8"></span>Consum</button>
+          <button type="button" class="lg-btn" data-series="soc" onclick="toggleChartSeries('soc')"><span class="lg-dot"
+              style="background:#34d399"></span>Baterie SoC%</button>
         </div>
       </section>
 
@@ -1790,6 +1822,42 @@
         <div class="status-note" id="otaNote"></div>
         <a href="/setup" class="btn-secondary" style="text-align:center; text-decoration:none; display:block;">&#x1F4F6;
           Configurare Wi-Fi (Portal Captiv /setup)</a>
+        <button type="button" class="btn-secondary" onclick="triggerEspBleMode()" style="margin-top:8px;">
+          &#x1F535; Porne&#x219;te Bluetooth (Deye-BLE) pe ESP32
+        </button>
+        <div id="bleSetupCard"
+          style="display:none; margin-top:12px; padding:12px; border-radius:14px; background:rgba(15,23,42,0.65); border:1px solid rgba(56,189,248,0.35);">
+          <div style="font-size:13.5px; font-weight:800; color:#38bdf8; margin-bottom:6px;">
+            &#x1F535; Configurare Wi-Fi prin Bluetooth (BLE)
+          </div>
+          <div style="font-size:11.5px; color:var(--muted); margin-bottom:8px; line-height:1.4;">
+            Caut&#x103; pl&#x103;cu&#x21B;a <b>Deye-BLE</b> f&#x103;r&#x103; s&#x103; deconectezi telefonul de la Wi-Fi
+            &#x219;i trimite-i re&#x21B;eaua &#x219;i parola.
+          </div>
+          <button type="button" class="btn-secondary" onclick="startBleProvScan()" style="margin-bottom:8px;">
+            &#x1F50D; Caut&#x103; dispozitiv Deye-BLE
+          </button>
+          <div id="bleDevList" style="display:flex; flex-direction:column; gap:6px; margin-bottom:8px;"></div>
+          <div class="field-row" id="bleWifiSelectWrap" style="display:none; margin-bottom:6px;">
+            <span class="field-lbl">Re&#x21B;ele Wi-Fi detectate (2.4 GHz)</span>
+            <select id="bleWifiSelect"
+              onchange="if(this.value) document.getElementById('bleWifiSsid').value = this.value;">
+              <option value="">-- Alege re&#x21B;eaua Wi-Fi --</option>
+            </select>
+          </div>
+          <div class="field-row" style="margin-bottom:6px;">
+            <span class="field-lbl">Re&#x21B;ea Wi-Fi (SSID)</span>
+            <input type="text" id="bleWifiSsid" placeholder="Numele re&#x21B;elei Wi-Fi 2.4GHz" />
+          </div>
+          <div class="field-row" style="margin-bottom:8px;">
+            <span class="field-lbl">Parol&#x103; Wi-Fi</span>
+            <input type="password" id="bleWifiPass" placeholder="Parola Wi-Fi" />
+          </div>
+          <button type="button" class="btn-primary" onclick="sendBleWifiCreds()">
+            Trimite Wi-Fi prin Bluetooth
+          </button>
+          <div class="status-note" id="bleStatusNote" style="margin-top:6px;"></div>
+        </div>
       </div>
     </section>
 
@@ -1970,7 +2038,8 @@
         </div>
         <div style="display:flex;align-items:center;gap:6px;">
           <button type="button" id="btnAiVoiceToggle" onclick="toggleAiVoice()"
-            style="padding:5px 10px;border-radius:10px;border:1px solid rgba(52,211,153,0.45);background:rgba(15,29,48,0.85);color:#34d399;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;">&#128266; Gemini</button>
+            style="padding:5px 10px;border-radius:10px;border:1px solid rgba(52,211,153,0.45);background:rgba(15,29,48,0.85);color:#34d399;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;">&#128266;
+            Gemini</button>
           <button type="button" class="back-btn" onclick="openView('view-live')">&#8592; Live</button>
         </div>
       </div>
@@ -2023,23 +2092,32 @@
                 <path d="M9.5 15c.8.6 1.6.9 2.5.9s1.7-.3 2.5-.9" />
               </svg>
             </div>
-            <div class="ai-msg-bot">Salut! Sunt Argus, robo&#x21B;elul AI al sistemului t&#x103;u Deye. Alege o &#xEE;ntrebare rapid&#x103; de mai sus sau scrie-mi orice &#xEE;ntrebare despre panouri, baterie, autonomie sau re&#x21B;ea.</div>
+            <div class="ai-msg-bot">Salut! Sunt Argus, robo&#x21B;elul AI al sistemului t&#x103;u Deye. Alege o
+              &#xEE;ntrebare rapid&#x103; de mai sus sau scrie-mi orice &#xEE;ntrebare despre panouri, baterie,
+              autonomie sau re&#x21B;ea.</div>
           </div>
         </div>
 
         <div id="aiVoiceStatus" style="font-size:12px;color:#94a3b8;min-height:16px;padding:0 2px;"></div>
         <div class="ai-input-row">
-          <input type="text" class="ai-prompt-inp" id="aiPromptInp" placeholder="Scrie sau vorbe&#x219;te cu Argus..."
-            onkeydown="if(event.key==='Enter'){event.preventDefault();if(!gAiBusy)sendAiCustomPrompt();}">
-          <button type="button" id="btnAiMic" aria-label="Vorbe&#x219;te cu Argus" title="Vorbe&#x219;te cu Argus" onclick="toggleAiMic()"
-            style="flex-shrink:0;width:42px;height:42px;border-radius:12px;border:1px solid rgba(56,189,248,0.45);background:rgba(15,29,48,0.9);color:#38bdf8;font-size:18px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;">&#127908;</button>
-          <button type="button" class="ai-send-btn" id="aiSendBtn" aria-label="Trimite" onclick="sendAiCustomPrompt()">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"
-              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <line x1="22" y1="2" x2="11" y2="13" />
-              <polygon points="22 2 15 22 11 13 2 9 22 2" />
-            </svg>
-          </button>
+          <textarea class="ai-prompt-inp" id="aiPromptInp" rows="3" maxlength="1200"
+            placeholder="Scrie sau vorbe&#x219;te cu Argus..." oninput="autoResizeAiPrompt(this)"
+            onkeydown="if(event.key==='Enter' && !event.shiftKey){event.preventDefault();if(!gAiBusy)sendAiCustomPrompt();}"></textarea>
+          <div class="ai-input-actions">
+            <button type="button" id="btnAiMic" class="ai-mic-btn" aria-label="Vorbe&#x219;te cu Argus"
+              title="Vorbe&#x219;te cu Argus" onclick="toggleAiMic()">
+              &#127908; <span>Vorbe&#x219;te</span>
+            </button>
+            <button type="button" class="ai-send-btn" id="aiSendBtn" aria-label="Trimite"
+              onclick="sendAiCustomPrompt()">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="22" y1="2" x2="11" y2="13" />
+                <polygon points="22 2 15 22 11 13 2 9 22 2" />
+              </svg>
+              <span>Trimite</span>
+            </button>
+          </div>
         </div>
       </div>
     </section>
@@ -3293,7 +3371,7 @@
         gChartVis.load = savedVis.load !== false;
         gChartVis.soc = savedVis.soc !== false;
       }
-    } catch (_) {}
+    } catch (_) { }
 
     function syncChartLegendBtns() {
       document.querySelectorAll(".lg-btn[data-series]").forEach(btn => {
@@ -3304,7 +3382,7 @@
 
     function toggleChartSeries(k) {
       gChartVis[k] = !gChartVis[k];
-      try { localStorage.setItem("deye_chart_vis", JSON.stringify(gChartVis)); } catch (_) {}
+      try { localStorage.setItem("deye_chart_vis", JSON.stringify(gChartVis)); } catch (_) { }
       syncChartLegendBtns();
       drawEnergyChart("miniChart", false);
     }
@@ -3900,8 +3978,14 @@
     }
 
     let gAiAbortCtrl = null;
-    const AI_SEND_SVG = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13" /><polygon points="22 2 15 22 11 13 2 9 22 2" /></svg>';
-    const AI_STOP_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5" /></svg>';
+    const AI_SEND_SVG = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13" /><polygon points="22 2 15 22 11 13 2 9 22 2" /></svg><span>Trimite</span>';
+    const AI_STOP_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5" /></svg><span>Opre\u0219te</span>';
+
+    function autoResizeAiPrompt(el) {
+      if (!el) return;
+      el.style.height = "auto";
+      el.style.height = Math.min(200, Math.max(78, el.scrollHeight)) + "px";
+    }
 
     function setAiBusy(busy) {
       gAiBusy = !!busy;
@@ -3936,7 +4020,7 @@
 
     function toggleAiVoice() {
       gAiVoiceEnabled = !gAiVoiceEnabled;
-      try { localStorage.setItem("deye_ai_voice", gAiVoiceEnabled ? "1" : "0"); } catch (_) {}
+      try { localStorage.setItem("deye_ai_voice", gAiVoiceEnabled ? "1" : "0"); } catch (_) { }
       updateAiVoiceBtn();
       if (!gAiVoiceEnabled) stopArgusSpeech();
     }
@@ -3945,10 +4029,10 @@
       gAiMicListening = !!active;
       const b = document.getElementById("btnAiMic");
       if (!b) return;
-      b.style.background = active ? "rgba(239,68,68,0.25)" : "rgba(15,29,48,0.9)";
-      b.style.borderColor = active ? "#ef4444" : "rgba(56,189,248,0.45)";
+      b.style.background = active ? "rgba(239,68,68,0.25)" : "#0f172a";
+      b.style.borderColor = active ? "#ef4444" : "rgba(56,189,248,0.5)";
       b.style.color = active ? "#fca5a5" : "#38bdf8";
-      b.innerHTML = active ? "&#9209;" : "&#127908;";
+      b.innerHTML = active ? "&#9209; <span>Opre\u0219te</span>" : "&#127908; <span>Vorbe\u0219te</span>";
     }
 
     function cleanTextForSpeech(txt) {
@@ -3971,7 +4055,7 @@
     }
 
     function stopArgusSpeech() {
-      try { if (gAiTtsAbort) gAiTtsAbort.abort(); } catch (_) {}
+      try { if (gAiTtsAbort) gAiTtsAbort.abort(); } catch (_) { }
       gAiTtsAbort = null;
       try {
         if (gAiAudioEl) {
@@ -3979,21 +4063,21 @@
           gAiAudioEl.src = "";
           gAiAudioEl = null;
         }
-      } catch (_) {}
+      } catch (_) { }
       try {
         if (gAiAudioUrl) {
           URL.revokeObjectURL(gAiAudioUrl);
           gAiAudioUrl = null;
         }
-      } catch (_) {}
+      } catch (_) { }
       try {
         if (window.AndroidVoice && typeof window.AndroidVoice.stopSpeaking === "function") {
           window.AndroidVoice.stopSpeaking();
         }
-      } catch (_) {}
+      } catch (_) { }
       try {
         if ("speechSynthesis" in window) window.speechSynthesis.cancel();
-      } catch (_) {}
+      } catch (_) { }
     }
 
     function speakFallbackLocal(clean) {
@@ -4002,7 +4086,7 @@
           window.AndroidVoice.speak(clean);
           return;
         }
-      } catch (_) {}
+      } catch (_) { }
       try {
         if ("speechSynthesis" in window) {
           const u = new SpeechSynthesisUtterance(clean);
@@ -4013,7 +4097,7 @@
           if (roVoice) u.voice = roVoice;
           window.speechSynthesis.speak(u);
         }
-      } catch (_) {}
+      } catch (_) { }
     }
 
     async function speakArgusReply(txt) {
@@ -4052,9 +4136,60 @@
           return;
         } else {
           try {
+            const kr = await fetch("/api/ai/tts_key", { signal: gAiTtsAbort ? gAiTtsAbort.signal : undefined });
+            const kj = await kr.json();
+            if (kj && kj.ok && kj.key) {
+              const ttsTxt = clean.length > 1400 ? clean.slice(0, 1400) : clean;
+              const models = ["gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts"];
+              for (const model of models) {
+                const gr = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json", "x-goog-api-key": kj.key },
+                  body: JSON.stringify({
+                    model,
+                    input: [{ type: "user_input", content: [{ type: "text", text: ttsTxt, annotations: [{ type: "speech_metadata", style: "natural, calm, warm, informative Romanian male assistant" }] }] }],
+                    response_format: { type: "audio" },
+                    generation_config: { speech_config: [{ voice: "Charon" }] }
+                  }),
+                  signal: gAiTtsAbort ? gAiTtsAbort.signal : undefined
+                });
+                if (!gr.ok) continue;
+                const gd = await gr.json();
+                let b64 = (gd.output_audio && gd.output_audio.data) || "";
+                if (!b64 && Array.isArray(gd.steps)) {
+                  for (const s of gd.steps) {
+                    if (s.type === "model_output" && Array.isArray(s.content)) {
+                      for (const c of s.content) {
+                        if (c.type === "audio" && c.data) b64 = c.data;
+                      }
+                    }
+                  }
+                }
+                if (b64) {
+                  const bin = atob(b64);
+                  const bytes = new Uint8Array(bin.length);
+                  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+                  const url = URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
+                  gAiAudioUrl = url;
+                  const audio = new Audio(url);
+                  gAiAudioEl = audio;
+                  audio.onended = () => {
+                    if (gAiAudioEl === audio) gAiAudioEl = null;
+                    if (gAiAudioUrl === url) { URL.revokeObjectURL(url); gAiAudioUrl = null; }
+                  };
+                  if (st) st.textContent = "";
+                  await audio.play();
+                  return;
+                }
+              }
+            }
+          } catch (e) {
+            if (e && e.name === "AbortError") return;
+          }
+          try {
             const j = await res.json();
             if (j && j.error && st) st.textContent = "TTS fallback: " + j.error;
-          } catch (_) {}
+          } catch (_) { }
         }
       } catch (err) {
         gAiTtsAbort = null;
@@ -4063,13 +4198,13 @@
       speakFallbackLocal(clean);
     }
 
-    window.onAndroidVoiceState = function(listening) {
+    window.onAndroidVoiceState = function (listening) {
       setMicListening(!!listening);
       const st = document.getElementById("aiVoiceStatus");
       if (st) st.textContent = listening ? "Ascult... vorbe\u0219te acum" : "";
     };
 
-    window.onAndroidVoiceResult = function(text) {
+    window.onAndroidVoiceResult = function (text) {
       setMicListening(false);
       const st = document.getElementById("aiVoiceStatus");
       if (st) st.textContent = "";
@@ -4077,7 +4212,7 @@
       if (clean) executeAiQuestion(clean, false);
     };
 
-    window.onAndroidVoiceError = function(msg) {
+    window.onAndroidVoiceError = function (msg) {
       setMicListening(false);
       const st = document.getElementById("aiVoiceStatus");
       if (st) st.textContent = msg || "Nu am \u00EEn\u021Beles. \u00CEncerc\u0103 din nou.";
@@ -4087,10 +4222,10 @@
       stopArgusSpeech();
       if (window.AndroidVoice && typeof window.AndroidVoice.startListening === "function") {
         if (gAiMicListening) {
-          try { window.AndroidVoice.stopListening(); } catch (_) {}
+          try { window.AndroidVoice.stopListening(); } catch (_) { }
           setMicListening(false);
         } else {
-          try { window.AndroidVoice.startListening(); } catch (_) {}
+          try { window.AndroidVoice.startListening(); } catch (_) { }
         }
         return;
       }
@@ -4101,7 +4236,7 @@
         return;
       }
       if (gAiMicListening && gAiSpeechRec) {
-        try { gAiSpeechRec.stop(); } catch (_) {}
+        try { gAiSpeechRec.stop(); } catch (_) { }
         setMicListening(false);
         return;
       }
@@ -4123,7 +4258,7 @@
           if (ev.results[i].isFinal) finalTxt += t + " ";
           else interim += t;
         }
-        if (inp) inp.value = (finalTxt + interim).trim();
+        if (inp) { inp.value = (finalTxt + interim).trim(); autoResizeAiPrompt(inp); }
       };
       rec.onerror = (ev) => {
         setMicListening(false);
@@ -4223,14 +4358,14 @@
         const last = rule.last_triggered_at ? (" \u2022 Ultima alert\u0103: " + escHtml(rule.last_triggered_at)) : "";
         return (
           '<div class="ai-rule-item' + (on ? "" : " off") + '">' +
-            '<div class="ai-rule-info">' +
-              '<div class="ai-rule-text"><span class="ai-rule-idx">#' + idx + '</span>' + escHtml(rule.text || "") + '</div>' +
-              '<div class="ai-rule-meta">Interval: ' + interval + last + '</div>' +
-            '</div>' +
-            '<div class="ai-rule-actions">' +
-              '<button type="button" class="ai-rule-toggle' + (on ? "" : " off") + '" onclick="toggleAiRule(' + idx + ',' + (!on) + ')">' + (on ? "ON" : "OFF") + '</button>' +
-              '<button type="button" class="ai-rule-del" title="\u0218terge regula" aria-label="\u0218terge regula" onclick="deleteAiRule(' + idx + ')">-</button>' +
-            '</div>' +
+          '<div class="ai-rule-info">' +
+          '<div class="ai-rule-text"><span class="ai-rule-idx">#' + idx + '</span>' + escHtml(rule.text || "") + '</div>' +
+          '<div class="ai-rule-meta">Interval: ' + interval + last + '</div>' +
+          '</div>' +
+          '<div class="ai-rule-actions">' +
+          '<button type="button" class="ai-rule-toggle' + (on ? "" : " off") + '" onclick="toggleAiRule(' + idx + ',' + (!on) + ')">' + (on ? "ON" : "OFF") + '</button>' +
+          '<button type="button" class="ai-rule-del" title="\u0218terge regula" aria-label="\u0218terge regula" onclick="deleteAiRule(' + idx + ')">-</button>' +
+          '</div>' +
           '</div>'
         );
       }).join("");
@@ -4273,6 +4408,7 @@
       const q = (inp.value || "").trim();
       if (!q) return;
       inp.value = "";
+      autoResizeAiPrompt(inp);
       executeAiQuestion(q, false);
     }
 
@@ -4446,6 +4582,95 @@
       };
       xhr.send(file);
     }
+
+    let gSelectedBleAddr = "";
+    function setBleNote(msg, color) {
+      const el = document.getElementById("bleStatusNote");
+      if (el) { el.style.color = color || "#94a3b8"; el.innerText = msg || ""; }
+    }
+    if (window.AndroidBleBridge) {
+      const card = document.getElementById("bleSetupCard");
+      if (card) card.style.display = "block";
+    }
+    async function triggerEspBleMode() {
+      setBleNote("Pornesc modul Deye-BLE pe ESP32...", "#38bdf8");
+      try {
+        const r = await fetch("/api/ble/start", { method: "POST" });
+        const j = await r.json();
+        if (j.ok) setBleNote("Deye-BLE este activ pe ESP32! Acum îl poți căuta prin Bluetooth.", "#34d399");
+        else setBleNote("Nu s-a putut porni Deye-BLE.", "#f87171");
+      } catch (_) {
+        setBleNote("ESP32 nu este accesibil pe Wi-Fi. Dacă e neconfigurat sau ai ținut BOOT 3s, Deye-BLE e deja activ.", "#fbbf24");
+      }
+    }
+    function startBleProvScan() {
+      if (!window.AndroidBleBridge) { setBleNote("Disponibil doar în aplicația Android APK.", "#f87171"); return; }
+      gSelectedBleAddr = "";
+      const list = document.getElementById("bleDevList");
+      if (list) list.innerHTML = "";
+      window.AndroidBleBridge.startBleScan();
+    }
+    function selectBleDevice(addr, name) {
+      gSelectedBleAddr = addr;
+      const list = document.getElementById("bleDevList");
+      if (list) {
+        Array.from(list.children).forEach(btn => {
+          const sel = btn.getAttribute("data-addr") === addr;
+          btn.style.borderColor = sel ? "#10b981" : "rgba(56,189,248,0.35)";
+          btn.style.background = sel ? "rgba(16,185,129,0.22)" : "rgba(15,23,42,0.8)";
+        });
+      }
+      setBleNote(`Selectat: ${name} (${addr}). Caut rețelele Wi-Fi...`, "#38bdf8");
+      if (window.AndroidBleBridge && window.AndroidBleBridge.scanWifiViaBle) {
+        window.AndroidBleBridge.scanWifiViaBle(addr);
+      }
+    }
+    window.onBleWifiList = function (arr) {
+      const wrap = document.getElementById("bleWifiSelectWrap");
+      const sel = document.getElementById("bleWifiSelect");
+      if (!wrap || !sel || !Array.isArray(arr)) return;
+      sel.innerHTML = '<option value="">-- Alege rețeaua Wi-Fi --</option>';
+      arr.forEach(s => {
+        if (!s) return;
+        const opt = document.createElement("option");
+        opt.value = s; opt.textContent = s;
+        sel.appendChild(opt);
+      });
+      if (arr.length > 0) {
+        wrap.style.display = "block";
+        const inp = document.getElementById("bleWifiSsid");
+        if (inp && !inp.value) inp.value = arr[0];
+        sel.value = arr[0];
+        setBleNote(`Găsite ${arr.length} rețele Wi-Fi. Alege rețeaua și introdu parola.`, "#34d399");
+      } else {
+        setBleNote("Nu s-au găsit rețele; introdu SSID-ul manual.", "#fbbf24");
+      }
+    };
+    function sendBleWifiCreds() {
+      if (!window.AndroidBleBridge) return;
+      if (!gSelectedBleAddr) { setBleNote("Selectează mai întâi un dispozitiv Deye-BLE din listă.", "#fbbf24"); return; }
+      const ssid = (document.getElementById("bleWifiSsid")?.value || "").trim();
+      const pass = document.getElementById("bleWifiPass")?.value || "";
+      if (!ssid) { setBleNote("Introdu numele rețelei Wi-Fi (SSID).", "#fbbf24"); return; }
+      window.AndroidBleBridge.provisionWifiViaBle(gSelectedBleAddr, ssid, pass);
+    }
+    window.onBleDeviceFound = function (name, addr, rssi) {
+      const list = document.getElementById("bleDevList");
+      if (!list) return;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.setAttribute("data-addr", addr);
+      btn.style.cssText = "text-align:left; padding:8px 10px; border-radius:10px; border:1px solid rgba(56,189,248,0.35); background:rgba(15,23,42,0.8); color:#f8fafc; font-size:12.5px; font-weight:700; cursor:pointer;";
+      btn.innerText = `🔵 ${name} (${addr}) • ${rssi} dBm`;
+      btn.onclick = () => selectBleDevice(addr, name);
+      list.appendChild(btn);
+      if (!gSelectedBleAddr) selectBleDevice(addr, name);
+    };
+    window.onBleProvStatus = function (st) {
+      if (!st) return;
+      const color = st.state === "connected" ? "#34d399" : (st.state === "error" ? "#f87171" : "#38bdf8");
+      setBleNote(st.message || st.state || "", color);
+    };
 
     async function checkGithubOta() {
       const pin = await ensurePin();

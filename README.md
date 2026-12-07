@@ -20,9 +20,11 @@ Aplicație standalone de monitorizare și automatizare locală pentru invertoare
   - **Grafic zilnic fix `00:00 – 24:00`** cu axă verticală dinamică în `kW` (trepte de `1 kW` sub `4 kW`, apoi din `2 kW` în `2 kW` pe măsură ce puterea crește) și **Istoric & Randament** pe `Zi / Lună / An / Total` salvat local în SPIFFS.
   - **Mod Demo virtual (24h în 2 minute)** în tab-ul Setări pentru testare completă fără invertor conectat (izolat complet de istoricul real din SPIFFS).
   - **Stare Offline corectă:** când invertorul este deconectat, `SoC`, tensiunile, frecvența și temperaturile nedefinite afișează `--` (`--%`, `--V`, `--°C`), păstrând intacte istoricul SPIFFS și setările din NVS.
-- **Asistentul AI Solar „Argus” (Google Gemini + Open-Meteo):**
-  - Tab dedicat **AI** cu 6 întrebări rapide predefinite (*Stare sistem acum*, *Autonomie la noapte*, *Analiză producție azi*, *Audit tensiune & setări*, *Estimare producție 7 zile*, *Prognoză meteo 7 zile*) și chat liber.
-  - Funcție strict **READ-ONLY** (doar citește, interpretează și explică — nu modifică niciodată setări în invertor), cu buton roșu **Stop** pentru anulare instantanee și buton **Retrimite** la erori.
+- **Asistentul AI Solar „Argus” (Google Gemini + Open-Meteo + Control Dispozitive Smart):**
+  - Tab dedicat **AI** cu 6 întrebări rapide predefinite (*Stare sistem acum*, *Autonomie la noapte*, *Analiză producție azi*, *Audit tensiune & setări*, *Estimare producție 7 zile*, *Prognoză meteo 7 zile*), fereastră de răspuns extinsă pe verticală și casetă de dialog pe 3 rânduri cu butoane **Vorbește** (microfon) și **Trimite** dedesubt.
+  - **Control dispozitive smart prin prompt și voce (`[EXEC_DEVICE]`):** poate porni/opri și regla instantaneu **Aerul Condiționat (AC)**, **prizele smart Tuya** și **dezumidificatorul** (ex. *„Pornește AC TCL pe căldură la 22 grade”*, *„Oprește priza Bucătărie”*), păstrând invertorul Deye strict **READ-ONLY**.
+  - **Automatizări & Alerte Inteligente (`[ADD_RULE]` / `[DEL_RULE]` / `[TOGGLE_RULE]` / `[CLEAR_RULES]`):** reguli salvate local în SPIFFS cu declanșare automată pe acțiuni (`device_control`), program orar (`always`) sau notificări pe **Telegram** (ex. *„Când bateria trece de 70% pornește AC-ul”* sau *„Anunță-mă dacă priza Bucătărie trece de 10W”*).
+  - **Voce Gemini TTS & Microfon:** răspunsurile pot fi redate vocal cu voce naturală Gemini (`Charon`), cu fallback automat pe vocea locală.
   - **Trimite Audit pe Telegram:** generează și trimite pe Telegram raportul complet de energie, sănătate baterie (inclusiv starea reală *Mod Vară* din NVS), calitate rețea `EN 50549-1` și recomandări.
   - **Modele Gemini Free Tier:** `Gemini Flash-Lite Latest` (implicit, auto-actualizat), `Gemini 3.8 Flash`, `Gemini 4 Hydrogen` (plus model manual), cu `thinkingLevel: "medium"`, fallback automat și auto-discovery; cheia API este salvată în NVS și afișată mascat în Setări.
   - **Open-Meteo & Auto-calibrare pe 15 zile:** preia prognoza meteo pe 7 zile (fără cheie API, cache 30 min în PSRAM) și corelează producția reală din ultimele până la 15 zile din istoric cu radiația solară și tipul vremii (*Senin / Parțial noros / Înnorat*) pentru estimări pe 7 zile din ce în ce mai precise.
@@ -31,8 +33,11 @@ Aplicație standalone de monitorizare și automatizare locală pentru invertoare
 - **Mod Eco Inteligent (Wi-Fi + CPU)**:
   - **Normal**: `WIFI_PS_NONE`, `20 dBm` TX, `CPU 240 MHz`.
   - **Mod Eco**: `WIFI_PS_MIN_MODEM`, TX adaptiv (`8.5–20 dBm`) și scalare dinamică CPU (`80–160 MHz`).
+- **Configurare Wi-Fi prin Bluetooth LE (`Deye-BLE`) & Portal Captiv:**
+  - Înregistrare rapidă în rețeaua Wi-Fi prin **Bluetooth LE (`Deye-BLE`)** direct din aplicația Android, fără a deconecta telefonul de la Wi-Fi.
+  - Portal Captiv Wi-Fi (`Deye-ESP32-Setup` / `192.168.4.1`) ca alternativă clasică.
 - **Securitate & OTA**:
-  - Protecție cu **PIN Administrator** la intrarea în tab-ul **Setări** (sesiune activă după deblocare, protecție anti brute-force).
+  - Protecție cu **PIN Administrator** pe interfața web / browser (sesiune activă după deblocare, protecție anti brute-force) și excepție automată pentru aplicația Android pe rețeaua locală LAN.
   - **Dual-OTA cu Rollback Automat** și **bară de progres live `0–100%`** atât la încărcarea locală `.bin`, cât și la actualizarea din **GitHub Releases**, cu revenire automată în Dashboard după 4 secunde.
 
 ---
@@ -81,11 +86,16 @@ Copy-Item "C:\esp_build_deye_smart\deye_esp32_s3_bridge.bin" "build\deye_esp32_s
 
 ---
 
-## 4. Prima Pornire & Configurare Wi-Fi (Portal Captiv)
+## 4. Prima Pornire & Configurare Wi-Fi (Bluetooth LE & Portal Captiv)
 
+### Varianta A — Prin Bluetooth LE (`Deye-BLE`) din aplicația Android (Recomandată)
+1. La prima pornire (sau dacă ții apăsat butonul **`BOOT`** 3 secunde, ori din **Setări → Bluetooth**), placa pornește serviciul BLE **`Deye-BLE`**.
+2. În aplicația Android, scanează și selectează **`Deye-BLE`**, alege rețeaua Wi-Fi 2.4 GHz și introdu parola — placa se conectează imediat la router fără să deconectezi telefonul de la Wi-Fi.
+
+### Varianta B — Prin Portal Captiv Wi-Fi (`Deye-ESP32-Setup`)
 1. După scriere, ESP32-S3 pornește automat hotspotul Wi-Fi **`Deye-ESP32-Setup`** (rețea deschisă).
 2. Conectează-te cu telefonul la **`Deye-ESP32-Setup`**. Se va deschide automat portalul captiv (dacă nu se deschide, accesează **`http://192.168.4.1`**).
-3. Apasă **Scanează Rețele Wi-Fi**, selectează rețeaua ta **Wi-Fi 2.4 GHz**, introdu parola Wi-Fi și (opțional, dar recomandat) un **Cod PIN Administrator** pentru protejarea Setărilor.
+3. Apasă **Scanează Rețele Wi-Fi**, selectează rețeaua ta **Wi-Fi 2.4 GHz**, introdu parola Wi-Fi și (opțional, dar recomandat) un **Cod PIN Administrator** pentru protejarea interfeței web.
 4. Apasă **Conectează & Salvează Wi-Fi**. Placa verifică conexiunea, închide hotspotul și te redirecționează către **`http://deye.local/`**.
 
 > **Redeschidere portal Wi-Fi ulterior:**

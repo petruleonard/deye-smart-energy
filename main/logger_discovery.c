@@ -350,7 +350,7 @@ static void tcp8899_scan_prefix(uint32_t base, uint32_t net_ip, uint8_t gw_host,
                                 bool blind_mode, bool stop_on_first,
                                 ap_sn_cache_t *ap_cache, char tags[][24])
 {
-    const int BATCH = 6;
+    const int BATCH = 3;
     int socks[6];
     uint32_t ips[6];
 

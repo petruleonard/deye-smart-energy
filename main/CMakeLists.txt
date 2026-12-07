@@ -14,6 +14,7 @@ idf_component_register(
         "ac_control.c"
         "tuya_devices.c"
         "ai_rules.c"
+        "ble_prov.c"
     INCLUDE_DIRS
         "."
     EMBED_TXTFILES
@@ -42,4 +43,5 @@ idf_component_register(
         esp_partition
         esp_driver_tsens
         esp_pm
+        bt
 )
