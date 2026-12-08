@@ -85,9 +85,11 @@ static void event_handler(void *arg, esp_event_base_t event_base,
     if (!s_rebooting && !s_pause_reconnect && strlen(g_settings.wifi_ssid) > 0) {
       s_retry_count++;
       uint64_t delay_us =
-          (s_retry_count <= 5)
-              ? 300000ULL
-              : ((s_retry_count <= 15) ? 1500000ULL : 5000000ULL);
+          s_ap_active
+              ? 60000000ULL
+              : ((s_retry_count <= 5)
+                     ? 300000ULL
+                     : ((s_retry_count <= 15) ? 1500000ULL : 5000000ULL));
       ESP_LOGW(TAG, "Wi-Fi disconnected (reason=%u). Reconnecting in %lums...",
                (unsigned)reason, (unsigned long)(delay_us / 1000ULL));
       if (s_reconn_timer) {
