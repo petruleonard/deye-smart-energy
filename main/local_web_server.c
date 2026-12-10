@@ -2345,6 +2345,8 @@ static bool argus_ask_internal(const char *question, const char *bat_info,
       "Activare/dezactivare: "
       "[TOGGLE_RULE]{\"index\":1,\"enabled\":false}[/TOGGLE_RULE]. "
       "Ștergere toate: [CLEAR_RULES].\n"
+      "- Pentru producția solară, consumul și energia de ASTĂZI până în acest moment, "
+      "folosește cu prioritate valorile live (Solar PV Azi / Consum Casa Azi) dacă invertorul e conectat.\n"
       "- NU emite taguri [EXEC_DEVICE] sau [ADD_RULE] la întrebări obișnuite.\n"
       "Folosește strict datele reale de mai jos:\n\n"
       "%s\n"

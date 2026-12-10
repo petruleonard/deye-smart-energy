@@ -137,6 +137,32 @@ void history_store_start_sntp(void)
     ESP_LOGI(TAG, "SNTP time sync started (pool.ntp.org)");
 }
 
+static float merge_today_kwh(float stored, float cur_val, int hour, int min)
+{
+    if (hour == 0 && min < 45 && cur_val <= 0.35f && stored > 0.4f) {
+        return cur_val;
+    }
+    if (cur_val > stored) {
+        return cur_val;
+    }
+    if (hour < 23 && stored > (cur_val + 0.5f)) {
+        return cur_val;
+    }
+    return stored;
+}
+
+static void apply_live_today_if_applicable(hist_row_t *r, const char *today, const deye_data_t *live, int hour)
+{
+    if (!live || !live->logger_connected || strcmp(r->date, today) != 0) return;
+    if (hour == 23 && (live->pv_today_kwh + 0.5f) < r->pv) return;
+    r->pv = live->pv_today_kwh;
+    r->load = live->load_today_kwh;
+    r->buy = live->grid_buy_today_kwh;
+    r->sell = live->grid_sell_today_kwh;
+    r->chg = live->battery_charge_today_kwh;
+    r->dis = live->battery_discharge_today_kwh;
+}
+
 void history_store_record(const deye_data_t *d)
 {
     if (!d || !d->logger_connected) return;
@@ -208,6 +234,13 @@ skip_chart_until_sntp:
     snprintf(today, sizeof(today), "%04d-%02d-%02d",
              tm_info.tm_year + 1900, tm_info.tm_mon + 1, tm_info.tm_mday);
 
+    time_t yts = now - 86400;
+    struct tm ytm = {0};
+    localtime_r(&yts, &ytm);
+    char yesterday[12];
+    snprintf(yesterday, sizeof(yesterday), "%04d-%02d-%02d",
+             ytm.tm_year + 1900, ytm.tm_mon + 1, ytm.tm_mday);
+
     if (xSemaphoreTake(s_hist_mutex, pdMS_TO_TICKS(500)) != pdTRUE) return;
 
     FILE *fin = fopen(HIST_FILE, "r");
@@ -219,19 +252,25 @@ skip_chart_until_sntp:
     }
 
     bool updated = false;
+    bool has_yest = false;
+    hist_row_t yest_row = {0};
     char line[128];
     if (fin) {
         while (fgets(line, sizeof(line), fin)) {
             hist_row_t r = {0};
             if (sscanf(line, "%11[^,],%f,%f,%f,%f,%f,%f",
                        r.date, &r.pv, &r.load, &r.buy, &r.sell, &r.chg, &r.dis) == 7) {
+                if (strcmp(r.date, yesterday) == 0) {
+                    yest_row = r;
+                    has_yest = true;
+                }
                 if (strcmp(r.date, today) == 0) {
-                    if (d->pv_today_kwh > r.pv) r.pv = d->pv_today_kwh;
-                    if (d->load_today_kwh > r.load) r.load = d->load_today_kwh;
-                    if (d->grid_buy_today_kwh > r.buy) r.buy = d->grid_buy_today_kwh;
-                    if (d->grid_sell_today_kwh > r.sell) r.sell = d->grid_sell_today_kwh;
-                    if (d->battery_charge_today_kwh > r.chg) r.chg = d->battery_charge_today_kwh;
-                    if (d->battery_discharge_today_kwh > r.dis) r.dis = d->battery_discharge_today_kwh;
+                    r.pv = merge_today_kwh(r.pv, d->pv_today_kwh, tm_info.tm_hour, tm_info.tm_min);
+                    r.load = merge_today_kwh(r.load, d->load_today_kwh, tm_info.tm_hour, tm_info.tm_min);
+                    r.buy = merge_today_kwh(r.buy, d->grid_buy_today_kwh, tm_info.tm_hour, tm_info.tm_min);
+                    r.sell = merge_today_kwh(r.sell, d->grid_sell_today_kwh, tm_info.tm_hour, tm_info.tm_min);
+                    r.chg = merge_today_kwh(r.chg, d->battery_charge_today_kwh, tm_info.tm_hour, tm_info.tm_min);
+                    r.dis = merge_today_kwh(r.dis, d->battery_discharge_today_kwh, tm_info.tm_hour, tm_info.tm_min);
                     updated = true;
                 }
                 fprintf(fout, "%s,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f\n",
@@ -242,10 +281,22 @@ skip_chart_until_sntp:
     }
 
     if (!updated) {
+        float pv_new = d->pv_today_kwh;
+        float load_new = d->load_today_kwh;
+        float buy_new = d->grid_buy_today_kwh;
+        float sell_new = d->grid_sell_today_kwh;
+        float chg_new = d->battery_charge_today_kwh;
+        float dis_new = d->battery_discharge_today_kwh;
+        if (tm_info.tm_hour == 0 && tm_info.tm_min < 45 && has_yest) {
+            if (yest_row.pv >= 0.4f && pv_new >= yest_row.pv * 0.85f) pv_new = 0.0f;
+            if (yest_row.load >= 0.4f && load_new >= yest_row.load * 0.85f) load_new = 0.0f;
+            if (yest_row.buy >= 0.4f && buy_new >= yest_row.buy * 0.85f) buy_new = 0.0f;
+            if (yest_row.sell >= 0.4f && sell_new >= yest_row.sell * 0.85f) sell_new = 0.0f;
+            if (yest_row.chg >= 0.4f && chg_new >= yest_row.chg * 0.85f) chg_new = 0.0f;
+            if (yest_row.dis >= 0.4f && dis_new >= yest_row.dis * 0.85f) dis_new = 0.0f;
+        }
         fprintf(fout, "%s,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f\n",
-                today, d->pv_today_kwh, d->load_today_kwh,
-                d->grid_buy_today_kwh, d->grid_sell_today_kwh,
-                d->battery_charge_today_kwh, d->battery_discharge_today_kwh);
+                today, pv_new, load_new, buy_new, sell_new, chg_new, dis_new);
     }
 
     fclose(fout);
@@ -260,6 +311,28 @@ void history_store_query(const char *period, const char *date_str, char *out_jso
     double pv = 0, load = 0, buy = 0, sell = 0, chg = 0, dis = 0;
     bool has_data = false;
 
+    time_t now = 0;
+    time(&now);
+    struct tm tm_info = {0};
+    localtime_r(&now, &tm_info);
+    char today[12] = "";
+    if (tm_info.tm_year + 1900 >= 2024) {
+        snprintf(today, sizeof(today), "%04d-%02d-%02d",
+                 tm_info.tm_year + 1900, tm_info.tm_mon + 1, tm_info.tm_mday);
+    }
+    deye_data_t live = {0};
+    deye_data_get(&live);
+    if (strcmp(period, "day") == 0 && today[0] && date_str && strcmp(date_str, today) == 0 && live.logger_connected) {
+        snprintf(out_json, out_sz,
+                 "{\"has_data\":true,\"pv_kwh\":%.1f,\"load_kwh\":%.1f,"
+                 "\"grid_buy_kwh\":%.1f,\"grid_sell_kwh\":%.1f,"
+                 "\"bat_chg_kwh\":%.1f,\"bat_dis_kwh\":%.1f}",
+                 live.pv_today_kwh, live.load_today_kwh,
+                 live.grid_buy_today_kwh, live.grid_sell_today_kwh,
+                 live.battery_charge_today_kwh, live.battery_discharge_today_kwh);
+        return;
+    }
+
     if (s_spiffs_ok && xSemaphoreTake(s_hist_mutex, pdMS_TO_TICKS(500)) == pdTRUE) {
         FILE *fin = fopen(HIST_FILE, "r");
         if (fin) {
@@ -268,6 +341,9 @@ void history_store_query(const char *period, const char *date_str, char *out_jso
                 hist_row_t r = {0};
                 if (sscanf(line, "%11[^,],%f,%f,%f,%f,%f,%f",
                            r.date, &r.pv, &r.load, &r.buy, &r.sell, &r.chg, &r.dis) == 7) {
+                    if (today[0]) {
+                        apply_live_today_if_applicable(&r, today, &live, tm_info.tm_hour);
+                    }
                     bool match = false;
                     if (strcmp(period, "total") == 0) {
                         match = true;

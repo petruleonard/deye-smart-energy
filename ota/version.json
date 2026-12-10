@@ -1,5 +1,5 @@
 {
-  "version": "v1.1.5",
+  "version": "v1.1.6",
   "url": "https://raw.githubusercontent.com/petruleonard/deye-smart-energy/main/build/deye_esp32_s3_bridge.bin",
-  "notes": "v1.1.5: Inregistrare Wi-Fi prin Bluetooth LE (Deye-BLE), control dispozitive smart si automatizari prin prompt/voce cu Argus AI, fereastra chat AI dublata pe verticala, exceptie PIN pentru APK pe LAN."
+  "notes": "v1.1.6: Corectie resetare contoare zilnice la miezul noptii (00:00-00:45) si prioritizare date live invertor pentru istoric si Argus AI."
 }
