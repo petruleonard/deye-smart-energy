@@ -1,5 +1,5 @@
 {
-  "version": "v1.1.6",
+  "version": "v1.1.7",
   "url": "https://raw.githubusercontent.com/petruleonard/deye-smart-energy/main/build/deye_esp32_s3_bridge.bin",
-  "notes": "v1.1.6: Corectie resetare contoare zilnice la miezul noptii (00:00-00:45) si prioritizare date live invertor pentru istoric si Argus AI."
+  "notes": "v1.1.7: Compactare text salut Argus AI si corectie redare voce reala Gemini (antet WAV pe audio PCM16)."
 }

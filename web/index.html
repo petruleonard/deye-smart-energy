@@ -2092,9 +2092,7 @@
                 <path d="M9.5 15c.8.6 1.6.9 2.5.9s1.7-.3 2.5-.9" />
               </svg>
             </div>
-            <div class="ai-msg-bot">Salut! Sunt Argus, robo&#x21B;elul AI al sistemului t&#x103;u Deye. Alege o
-              &#xEE;ntrebare rapid&#x103; de mai sus sau scrie-mi orice &#xEE;ntrebare despre panouri, baterie,
-              autonomie sau re&#x21B;ea.</div>
+            <div class="ai-msg-bot">Salut! Sunt Argus, asistentul AI Deye. Alege o &#xEE;ntrebare rapid&#x103; sau scrie-mi despre panouri, baterie, autonomie sau re&#x21B;ea.</div>
           </div>
         </div>
 
@@ -4100,21 +4098,45 @@
       } catch (_) { }
     }
 
+    function ensureWavBytes(bytes, sampleRate = 24000) {
+      if (bytes.length >= 4 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46) {
+        return bytes;
+      }
+      const wav = new Uint8Array(44 + bytes.length);
+      const dv = new DataView(wav.buffer);
+      const writeStr = (off, s) => { for (let i = 0; i < s.length; i++) wav[off + i] = s.charCodeAt(i); };
+      writeStr(0, "RIFF");
+      dv.setUint32(4, 36 + bytes.length, true);
+      writeStr(8, "WAVE");
+      writeStr(12, "fmt ");
+      dv.setUint32(16, 16, true);
+      dv.setUint16(20, 1, true);
+      dv.setUint16(22, 1, true);
+      dv.setUint32(24, sampleRate, true);
+      dv.setUint32(28, sampleRate * 2, true);
+      dv.setUint16(32, 2, true);
+      dv.setUint16(34, 16, true);
+      writeStr(36, "data");
+      dv.setUint32(40, bytes.length, true);
+      wav.set(bytes, 44);
+      return wav;
+    }
+
     async function speakArgusReply(txt) {
       if (!gAiVoiceEnabled) return;
       const clean = cleanTextForSpeech(txt);
       if (!clean) return;
       stopArgusSpeech();
       const st = document.getElementById("aiVoiceStatus");
+      const abortCtrl = new AbortController();
+      gAiTtsAbort = abortCtrl;
       try {
-        gAiTtsAbort = new AbortController();
         const res = await fetch("/api/ai/tts", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ text: clean, voice: "Charon" }),
-          signal: gAiTtsAbort.signal
+          signal: abortCtrl.signal
         });
-        gAiTtsAbort = null;
         if (!gAiVoiceEnabled) return;
         const ctype = (res.headers.get("content-type") || "").toLowerCase();
         if (res.ok && ctype.includes("audio/")) {
@@ -4136,7 +4158,7 @@
           return;
         } else {
           try {
-            const kr = await fetch("/api/ai/tts_key", { signal: gAiTtsAbort ? gAiTtsAbort.signal : undefined });
+            const kr = await fetch("/api/ai/tts_key", { signal: abortCtrl.signal });
             const kj = await kr.json();
             if (kj && kj.ok && kj.key) {
               const ttsTxt = clean.length > 1400 ? clean.slice(0, 1400) : clean;
@@ -4151,7 +4173,7 @@
                     response_format: { type: "audio" },
                     generation_config: { speech_config: [{ voice: "Charon" }] }
                   }),
-                  signal: gAiTtsAbort ? gAiTtsAbort.signal : undefined
+                  signal: abortCtrl.signal
                 });
                 if (!gr.ok) continue;
                 const gd = await gr.json();
@@ -4167,9 +4189,15 @@
                 }
                 if (b64) {
                   const bin = atob(b64);
-                  const bytes = new Uint8Array(bin.length);
-                  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-                  const url = URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
+                  const rawBytes = new Uint8Array(bin.length);
+                  for (let i = 0; i < bin.length; i++) rawBytes[i] = bin.charCodeAt(i);
+                  const wavBytes = ensureWavBytes(rawBytes, 24000);
+                  if (window.AndroidVoice && typeof window.AndroidVoice.playWavBase64 === "function") {
+                    window.AndroidVoice.playWavBase64(arrayBufferToBase64(wavBytes.buffer));
+                    if (st) st.textContent = "";
+                    return;
+                  }
+                  const url = URL.createObjectURL(new Blob([wavBytes], { type: "audio/wav" }));
                   gAiAudioUrl = url;
                   const audio = new Audio(url);
                   gAiAudioEl = audio;
@@ -4192,8 +4220,9 @@
           } catch (_) { }
         }
       } catch (err) {
-        gAiTtsAbort = null;
         if (err && err.name === "AbortError") return;
+      } finally {
+        if (gAiTtsAbort === abortCtrl) gAiTtsAbort = null;
       }
       speakFallbackLocal(clean);
     }
